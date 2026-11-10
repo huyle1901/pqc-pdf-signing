@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+third_party/
+data/*.pdf
+results/*/
+!results/sample/
+# private keys must never be committed (demo/test keys are generated at runtime)
+*.key
+*.key.json
+*.sk.json
+keys/
+demo/
+results/ui-screenshots/

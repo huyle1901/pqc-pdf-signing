@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Vendored third-party sources (test vectors), never committed"
+paths = ['''third_party/''', '''\.venv/''']

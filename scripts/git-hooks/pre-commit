@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Block commits that contain secrets or private keys.
+# Enable once per clone:  git config core.hooksPath scripts/git-hooks
+set -euo pipefail
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml
+else
+  echo "warning: gitleaks not installed (brew install gitleaks); secret scan skipped" >&2
+fi
+if git diff --cached --name-only | grep -E '\.(key|sk\.json)$|(^|/)keys/' >/dev/null; then
+  echo "error: refusing to commit private key files" >&2
+  exit 1
+fi

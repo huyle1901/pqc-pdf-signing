@@ -1,0 +1,75 @@
+"""Registry of every algorithm used by the project.
+
+``name`` is the display name used everywhere (CLI, CSV ``algorithm`` column, figures).
+The tuple order is the display order for tables and charts.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+Family = Literal["classical", "ml-dsa", "slh-dsa", "hybrid"]
+DigestAlg = Literal["sha256", "sha384", "sha512"]
+
+
+@dataclass(frozen=True)
+class AlgorithmSpec:
+    name: str
+    family: Family
+    backend_id: str
+    nist_level: int | None
+    digest_alg: DigestAlg
+    core: bool = True
+
+    @property
+    def is_liboqs(self) -> bool:
+        return self.family in ("ml-dsa", "slh-dsa")
+
+
+A = AlgorithmSpec
+ALGORITHMS: tuple[AlgorithmSpec, ...] = (
+    A("RSA-2048", "classical", "rsa-2048-pss-sha256", None, "sha256"),
+    A("RSA-3072", "classical", "rsa-3072-pss-sha256", None, "sha256"),
+    A("ECDSA-P256", "classical", "ecdsa-p256-sha256", None, "sha256"),
+    A("ECDSA-P384", "classical", "ecdsa-p384-sha384", None, "sha384"),
+    A("ML-DSA-44", "ml-dsa", "ML-DSA-44", 2, "sha256"),
+    A("ML-DSA-65", "ml-dsa", "ML-DSA-65", 3, "sha384"),
+    A("ML-DSA-87", "ml-dsa", "ML-DSA-87", 5, "sha512"),
+    A("SLH-DSA-SHA2-128s", "slh-dsa", "SLH_DSA_PURE_SHA2_128S", 1, "sha256"),
+    A("SLH-DSA-SHA2-128f", "slh-dsa", "SLH_DSA_PURE_SHA2_128F", 1, "sha256"),
+    A("SLH-DSA-SHAKE-128s", "slh-dsa", "SLH_DSA_PURE_SHAKE_128S", 1, "sha256"),
+    A("SLH-DSA-SHAKE-128f", "slh-dsa", "SLH_DSA_PURE_SHAKE_128F", 1, "sha256"),
+    A("SLH-DSA-SHA2-192f", "slh-dsa", "SLH_DSA_PURE_SHA2_192F", 3, "sha384"),
+    A("SLH-DSA-SHA2-256s", "slh-dsa", "SLH_DSA_PURE_SHA2_256S", 5, "sha512"),
+    A("SLH-DSA-SHA2-256f", "slh-dsa", "SLH_DSA_PURE_SHA2_256F", 5, "sha512"),
+    A(
+        "HashSLH-DSA-SHA2-128f",
+        "slh-dsa",
+        "SLH_DSA_SHA2_256_PREHASH_SHA2_128F",
+        1,
+        "sha256",
+        core=False,
+    ),
+    A("Hybrid-ECDSA-P256+ML-DSA-44", "hybrid", "ecdsa-p256-sha256+ML-DSA-44", 2, "sha256"),
+)
+del A
+
+_BY_NAME = {a.name: a for a in ALGORITHMS}
+
+
+def get_algorithm(name: str) -> AlgorithmSpec:
+    try:
+        return _BY_NAME[name]
+    except KeyError:
+        raise KeyError(f"unknown algorithm {name!r}; valid: {', '.join(_BY_NAME)}") from None
+
+
+def core_algorithms() -> tuple[AlgorithmSpec, ...]:
+    return tuple(a for a in ALGORITHMS if a.core)
+
+
+def liboqs_ids() -> set[str]:
+    ids = {a.backend_id for a in ALGORITHMS if a.is_liboqs}
+    ids |= {a.backend_id.split("+")[1] for a in ALGORITHMS if a.family == "hybrid"}
+    return ids
