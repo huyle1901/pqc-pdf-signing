@@ -1,0 +1,76 @@
+"""Drive the demo UI through the whole story and save screenshots for visual review.
+
+Usage:
+    uv run pqc-pdf ui --no-open --port 8799 &
+    uv run python scripts/ui_screenshots.py --url http://127.0.0.1:8799/
+Screenshots go to results/ui-screenshots/ (gitignored).
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from playwright.sync_api import Page, sync_playwright
+
+OUT = Path(__file__).resolve().parents[1] / "results" / "ui-screenshots"
+VIEWPORTS = {"1440x900": (1440, 900), "1920x1080": (1920, 1080), "390x844": (390, 844)}
+
+
+def click(page: Page, text: str) -> None:
+    page.get_by_role("button", name=text).click()
+    page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
+
+
+def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
+    seals = []
+    page.goto(url)
+    page.wait_for_load_state("networkidle")
+    page.get_by_role("button", name="Start over").click()
+    page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
+    page.screenshot(path=OUT / f"{tag}-0-empty.png", full_page=True)
+    click(page, "Create sample contract")
+    page.select_option("#algorithm", algorithm)
+    click(page, "Generate Alice's key")
+    click(page, "Sign as Alice")
+    click(page, "Verify as Bob")
+    seals.append(page.inner_text("#seal-label"))
+    page.wait_for_timeout(500)
+    page.screenshot(path=OUT / f"{tag}-1-valid.png", full_page=True)
+    click(page, "Change 1,000,000 to 9,000,000")
+    click(page, "Verify as Bob")
+    seals.append(page.inner_text("#seal-label"))
+    page.wait_for_timeout(500)
+    page.screenshot(path=OUT / f"{tag}-2-invalid.png", full_page=True)
+    click(page, "Forge and re-sign as Mallory")
+    click(page, "Verify as Bob")
+    seals.append(page.inner_text("#seal-label"))
+    page.wait_for_timeout(500)
+    page.screenshot(path=OUT / f"{tag}-3-untrusted.png", full_page=True)
+    page.get_by_role("button", name="Compare algorithms").click()
+    click(page, "Run comparison")
+    page.screenshot(path=OUT / f"{tag}-4-compare.png", full_page=True)
+    return seals
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", default="http://127.0.0.1:8765/")
+    parser.add_argument("--algorithm", default="ML-DSA-65")
+    args = parser.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        for tag, (w, h) in VIEWPORTS.items():
+            page = browser.new_page(viewport={"width": w, "height": h})
+            errors: list[str] = []
+            page.on("console", lambda m, e=errors: e.append(m.text) if m.type == "error" else None)
+            seals = story(page, args.url, tag, args.algorithm)
+            print(f"{tag}: seals={seals} console_errors={errors}")
+            page.close()
+        browser.close()
+    print(f"screenshots in {OUT}")
+
+
+if __name__ == "__main__":
+    main()

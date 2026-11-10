@@ -1,0 +1,166 @@
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pqc_sign.fixtures import make_synthetic_pdf
+from pqc_sign.web.app import create_app
+
+# any http(s) URL except the SVG XML namespace identifier (not a network request)
+EXTERNAL = re.compile(r"https?://(?!www\.w3\.org/2000/svg)")
+
+
+@pytest.fixture()
+def client(tmp_path):
+    return TestClient(create_app(tmp_path / "ws"))
+
+
+def test_story_over_http(client):
+    assert client.post("/api/contract").status_code == 200
+    r = client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    assert r.status_code == 200 and r.json()["algorithm"] == "ML-DSA-44"
+    assert client.post("/api/sign", json={"encoding": "base64"}).json()["signature_bytes"] == 2420
+    assert client.post("/api/verify", json={"document": "signed"}).json()["status"] == "VALID"
+    assert client.post("/api/tamper").status_code == 200
+    v = client.post("/api/verify", json={"document": "tampered"}).json()
+    assert v["status"] == "INVALID_SIGNATURE"
+    assert client.post("/api/forge").status_code == 200
+    v = client.post("/api/verify", json={"document": "forged"}).json()
+    assert v["status"] == "UNTRUSTED_SIGNER"
+    st = client.get("/api/state").json()
+    assert set(st["documents"]) == {"original", "signed", "tampered", "forged"}
+    pdf = client.get(st["documents"]["tampered"]["url"])
+    assert pdf.status_code == 200
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.headers["cache-control"] == "no-store"
+    assert b"9,000,000" in pdf.content
+
+
+def test_out_of_order_409(client):
+    r = client.post("/api/sign", json={})
+    assert r.status_code == 409 and "step 1" in r.json()["error"]
+    client.post("/api/contract")
+    r = client.post("/api/verify", json={"document": "signed"})
+    assert r.status_code == 409 and "step 2" in r.json()["error"]
+
+
+def test_bad_input_400(client):
+    client.post("/api/contract")
+    assert client.post("/api/keygen", json={"algorithm": "DSA-512"}).status_code == 400
+    assert client.post("/api/verify", json={"document": "../x"}).status_code == 400
+    client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    assert client.post("/api/sign", json={"encoding": "hex"}).status_code == 400
+
+
+def test_files_whitelist_and_traversal_404(client):
+    client.post("/api/contract")
+    assert client.get("/files/original.pdf").status_code == 200
+    for bad in ("/files/signed.pdf", "/files/alice.pdf", "/files/..%2F..%2Fetc%2Fpasswd"):
+        assert client.get(bad).status_code == 404, bad
+
+
+def test_upload_pdf_and_reject_non_pdf(client, tmp_path):
+    pdf = make_synthetic_pdf(tmp_path / "u.pdf", 10_000).read_bytes()
+    r = client.post("/api/upload", files={"file": ("invoice.pdf", pdf, "application/pdf")})
+    assert r.status_code == 200 and client.get("/api/state").json()["source_name"] == "invoice.pdf"
+    r = client.post("/api/upload", files={"file": ("x.pdf", b"hello", "application/pdf")})
+    assert r.status_code == 400 and "PDF" in r.json()["error"]
+
+
+def test_upload_too_large_413(client, monkeypatch):
+    import pqc_sign.web.session as mod
+
+    monkeypatch.setattr(mod, "MAX_UPLOAD_BYTES", 100)
+    r = client.post("/api/upload", files={"file": ("x.pdf", b"%PDF-" + b"x" * 200, "x")})
+    assert r.status_code == 413
+
+
+def test_reset(client):
+    client.post("/api/contract")
+    assert client.post("/api/reset").json()["documents"] == {}
+
+
+def test_compare(client):
+    client.post("/api/contract")
+    rows = client.post("/api/compare").json()["rows"]
+    assert len(rows) == 15 and all(r["status"] == "VALID" for r in rows)
+
+
+def test_algorithms_endpoint_16_rows(client):
+    rows = client.get("/api/algorithms").json()["algorithms"]
+    assert len(rows) == 16
+    mldsa = next(r for r in rows if r["name"] == "ML-DSA-65")
+    assert mldsa == {
+        "name": "ML-DSA-65",
+        "family": "ml-dsa",
+        "nist_level": 3,
+        "core": True,
+        "pk_bytes": 1952,
+        "sig_bytes": 3309,
+    }
+
+
+def test_index_and_assets_have_no_external_urls(client):
+    index = client.get("/")
+    assert index.status_code == 200 and "PQC Notary" in index.text
+    assets = re.findall(r'(?:href|src)="(/static/[^"]+)"', index.text)
+    assert "/static/app.js" in assets and "/static/styles.css" in assets
+    for path in assets:
+        body = client.get(path)
+        assert body.status_code == 200, path
+        assert not EXTERNAL.search(body.text), path
+    assert not EXTERNAL.search(index.text)
+
+
+def test_text_endpoint(client):
+    client.post("/api/contract")
+    r = client.get("/api/text/original")
+    assert r.status_code == 200 and r.json()["pages"]
+    assert client.get("/api/text/signed").status_code == 404
+
+
+def _encrypted_pdf() -> bytes:
+    import io
+
+    from pypdf import PdfWriter
+
+    w = PdfWriter()
+    w.add_blank_page(100, 100)
+    w.encrypt("secret")
+    buf = io.BytesIO()
+    w.write(buf)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [(b"%PDF-1.4\njunk", "cannot be read"), (_encrypted_pdf(), "encrypted")],
+)
+def test_upload_unusable_pdf_rejected_400(client, content, message):
+    r = client.post("/api/upload", files={"file": ("x.pdf", content, "application/pdf")})
+    assert r.status_code == 400 and message in r.json()["error"]
+    assert client.get("/api/state").json()["documents"] == {}
+
+
+def test_cross_origin_post_rejected(client):
+    r = client.post("/api/reset", headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403
+    assert client.post("/api/reset", headers={"Origin": "http://testserver"}).status_code == 200
+    assert client.post("/api/reset").status_code == 200  # no Origin header (curl, tests)
+
+
+def test_declared_oversize_body_rejected_early(client, monkeypatch):
+    import pqc_sign.web.session as mod
+
+    monkeypatch.setattr(mod, "MAX_UPLOAD_BYTES", 1000)
+    r = client.post(
+        "/api/upload",
+        content=b"x" * 10,
+        headers={"Content-Length": str(10**9), "Content-Type": "multipart/form-data; boundary=x"},
+    )
+    assert r.status_code == 413
+
+
+def test_algorithm_picker_offers_all_16(client):
+    index = client.get("/static/app.js").text
+    assert "if (!a.core) continue;" not in index

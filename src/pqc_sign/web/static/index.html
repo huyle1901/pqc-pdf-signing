@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PQC Notary</title>
+  <meta name="description" content="Sign a PDF contract with post-quantum signatures (FIPS 204 ML-DSA, FIPS 205 SLH-DSA) and see what an attacker can and cannot do.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%231F7A4D' stroke-width='4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="demo-mode">
+  <header class="masthead">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+        <circle cx="20" cy="20" r="17" />
+        <circle cx="20" cy="20" r="12" />
+        <path d="M13 20.5l4.5 4.5L27 15.5" />
+      </svg>
+      <div>
+        <h1>PQC Notary</h1>
+        <p class="tagline">Sign a contract with post-quantum signatures, then watch what an attacker can and cannot do.</p>
+      </div>
+    </div>
+    <nav class="views" aria-label="Views">
+      <button type="button" class="view-tab" data-view="demo" aria-pressed="true">Live demo</button>
+      <button type="button" class="view-tab" data-view="compare" aria-pressed="false">Compare algorithms</button>
+      <button type="button" class="quiet" id="reset">Start over</button>
+    </nav>
+  </header>
+
+  <main id="view-demo" class="bench">
+    <section class="steps" aria-label="Demo steps">
+      <ol>
+        <li class="step" data-step="contract">
+          <h2>Prepare the contract</h2>
+          <p>A sales contract worth <strong>1,000,000 VND</strong>, or any PDF of your own.</p>
+          <div class="actions">
+            <button type="button" class="primary" data-action="contract">Create sample contract</button>
+            <label class="secondary file-button">
+              Upload a PDF
+              <input type="file" id="upload" accept="application/pdf,.pdf">
+            </label>
+          </div>
+          <p class="error" role="alert"></p>
+        </li>
+
+        <li class="step" data-step="key">
+          <h2>Give Alice a key</h2>
+          <label class="field" for="algorithm">Signature algorithm</label>
+          <select id="algorithm"></select>
+          <div class="actions">
+            <button type="button" class="primary" data-action="keygen">Generate Alice's key</button>
+          </div>
+          <p class="hint" id="key-hint"></p>
+          <p class="error" role="alert"></p>
+        </li>
+
+        <li class="step" data-step="sign">
+          <h2>Alice signs</h2>
+          <p>The signature is appended after the original bytes, which stay untouched.</p>
+          <label class="field" for="encoding">Store the signature as</label>
+          <select id="encoding">
+            <option value="base64">Base64 text</option>
+            <option value="binary">Binary stream (smaller)</option>
+          </select>
+          <div class="actions">
+            <button type="button" class="primary" data-action="sign">Sign as Alice</button>
+          </div>
+          <p class="error" role="alert"></p>
+        </li>
+
+        <li class="step" data-step="verify">
+          <h2>Bob verifies</h2>
+          <p>Bob checks the document on screen and trusts only Alice's public key.</p>
+          <div class="actions">
+            <button type="button" class="primary" data-action="verify">Verify as Bob</button>
+          </div>
+          <p class="error" role="alert"></p>
+        </li>
+
+        <li class="step" data-step="tamper">
+          <h2>Mallory edits the contract</h2>
+          <p>She changes the signed bytes but cannot produce Alice's signature.</p>
+          <div class="actions">
+            <button type="button" class="danger" data-action="tamper">Change 1,000,000 to 9,000,000</button>
+          </div>
+          <p class="error" role="alert"></p>
+        </li>
+
+        <li class="step" data-step="forge">
+          <h2>Mallory signs it herself</h2>
+          <p>She edits the amount and re-signs with her own key, embedding it in the file.</p>
+          <div class="actions">
+            <button type="button" class="danger" data-action="forge">Forge and re-sign as Mallory</button>
+          </div>
+          <p class="error" role="alert"></p>
+        </li>
+      </ol>
+
+      <div class="trust" aria-live="polite">
+        <h2>Bob's trusted keys</h2>
+        <ul id="trust-list">
+          <li class="empty">None yet. Alice's key appears here once generated.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="desk" aria-label="Document">
+      <div class="doc-bar">
+      <div class="doc-tabs" role="tablist" aria-label="Document versions">
+        <button type="button" role="tab" data-doc="original" aria-selected="true" disabled>Original</button>
+        <button type="button" role="tab" data-doc="signed" aria-selected="false" disabled>Signed by Alice</button>
+        <button type="button" role="tab" data-doc="tampered" aria-selected="false" disabled>Edited by Mallory</button>
+        <button type="button" role="tab" data-doc="forged" aria-selected="false" disabled>Forged by Mallory</button>
+      </div>
+      <div class="doc-mode" role="group" aria-label="Preview">
+        <button type="button" data-mode="text" aria-pressed="true">Page text</button>
+        <button type="button" data-mode="pdf" aria-pressed="false">PDF file</button>
+      </div>
+      </div>
+      <div class="paper-wrap">
+        <div class="paper" id="paper">
+          <div class="empty-doc" id="empty-doc">
+            <p>Create the sample contract or upload a PDF to begin.</p>
+          </div>
+          <article id="page-text" class="page-text" hidden></article>
+          <iframe id="pdf" title="Document preview" hidden></iframe>
+        </div>
+        <div class="seal" id="seal" role="status" aria-live="assertive" hidden>
+          <span class="seal-label" id="seal-label"></span>
+          <span class="seal-sub" id="seal-sub"></span>
+        </div>
+      </div>
+      <p class="doc-meta" id="doc-meta"></p>
+    </section>
+
+    <aside class="report" aria-label="Signature report">
+      <h2>Signature report</h2>
+      <div id="report-empty" class="report-empty">
+        <p>Results of each step appear here: sizes, timings and fingerprints.</p>
+      </div>
+
+      <section id="report-verify" class="report-block" hidden>
+        <h3>Last verification</h3>
+        <p class="verdict" id="verdict"></p>
+        <p class="verdict-detail" id="verdict-detail"></p>
+        <dl class="facts" id="verify-facts"></dl>
+      </section>
+
+      <section id="report-sign" class="report-block" hidden>
+        <h3>Alice's signature</h3>
+        <dl class="facts" id="sign-facts"></dl>
+        <div class="size-compare" id="size-compare"></div>
+      </section>
+
+      <p class="log" id="last-action" aria-live="polite"></p>
+    </aside>
+  </main>
+
+  <main id="view-compare" class="compare" hidden>
+    <div class="compare-head">
+      <div>
+        <h2>Every algorithm on this contract</h2>
+        <p>One live key generation, signature and verification per algorithm on the current document. Single-run timings vary; use the benchmark results for statistics.</p>
+      </div>
+      <button type="button" class="primary" id="run-compare">Run comparison</button>
+    </div>
+    <p class="error" id="compare-error" role="alert"></p>
+    <div class="table-wrap">
+      <table id="compare-table" hidden>
+        <thead>
+          <tr>
+            <th scope="col" data-sort="algorithm">Algorithm</th>
+            <th scope="col" data-sort="nist_level" class="num">NIST level</th>
+            <th scope="col" data-sort="sig_bytes" class="bar-col">Signature size</th>
+            <th scope="col" data-sort="pk_bytes" class="num">Public key</th>
+            <th scope="col" data-sort="bloat_pct" class="num">File growth</th>
+            <th scope="col" data-sort="keygen_ms" class="num">Key gen</th>
+            <th scope="col" data-sort="sign_ms" class="num">Sign</th>
+            <th scope="col" data-sort="verify_ms" class="num">Verify</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

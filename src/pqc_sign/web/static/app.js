@@ -1,0 +1,524 @@
+// PQC Notary — front-end for the live demo. No dependencies, no external requests.
+"use strict";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const STATUS_SUB = {
+  VALID: "Signed by a trusted key",
+  INVALID_SIGNATURE: "Content changed after signing",
+  UNTRUSTED_SIGNER: "Valid math, unknown signer",
+  MODIFIED_AFTER_SIGNING: "Data added after signing",
+  NOT_SIGNED: "No signature found",
+};
+const DOC_NAMES = {
+  original: "Original",
+  signed: "Signed by Alice",
+  tampered: "Edited by Mallory",
+  forged: "Forged by Mallory",
+};
+const FAMILY_NAMES = {
+  classical: "Classical",
+  "ml-dsa": "FIPS 204 · lattice",
+  "slh-dsa": "FIPS 205 · hash-based",
+  hybrid: "Hybrid",
+};
+
+const ui = {
+  state: null,
+  algorithms: [],
+  currentDoc: "original",
+  docMode: "text",
+  textCache: new Map(),
+  compareRows: [],
+  sort: { key: null, dir: 1 },
+  busy: false,
+};
+
+// ------------------------------------------------------------------ formatting
+
+// Exact bytes below 1 MB (matches the FIPS tables, e.g. 17,088 B); decimal MB above.
+function fmtBytes(n) {
+  if (n == null) return "–";
+  if (n < 1e6) return `${n.toLocaleString("en-US")} B`;
+  return `${(n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} MB`;
+}
+
+function fmtMs(ms) {
+  if (ms == null) return "–";
+  if (ms < 1) return `${ms.toFixed(3)} ms`;
+  if (ms < 100) return `${ms.toFixed(2)} ms`;
+  return `${Math.round(ms).toLocaleString("en-US")} ms`;
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else node.setAttribute(k, v);
+  }
+  for (const c of children) node.append(c);
+  return node;
+}
+
+// ------------------------------------------------------------------ API
+
+async function api(method, path, body) {
+  const opts = { method, headers: {} };
+  if (body instanceof FormData) opts.body = body;
+  else if (body !== undefined) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function setBusy(busy) {
+  ui.busy = busy;
+  document.body.setAttribute("aria-busy", String(busy));
+  render();
+}
+
+async function run(stepName, fn) {
+  if (ui.busy) return;
+  clearErrors();
+  setBusy(true);
+  try {
+    await fn();
+  } catch (err) {
+    showError(stepName, err.message);
+  } finally {
+    try {
+      ui.state = await api("GET", "/api/state");
+    } catch (_) { /* keep previous state */ }
+    setBusy(false);
+  }
+}
+
+function clearErrors() {
+  $$(".step .error").forEach((e) => (e.textContent = ""));
+  $("#compare-error").textContent = "";
+}
+
+function showError(stepName, message) {
+  const target = stepName === "compare" ? $("#compare-error") : $(`.step[data-step="${stepName}"] .error`);
+  if (target) target.textContent = message;
+}
+
+// ------------------------------------------------------------------ actions
+
+const actions = {
+  async contract() {
+    await api("POST", "/api/contract");
+    ui.currentDoc = "original";
+  },
+  async keygen() {
+    const algorithm = $("#algorithm").value;
+    const res = await api("POST", "/api/keygen", { algorithm });
+    $("#last-action").textContent = `${res.detail} Generated in ${fmtMs(res.keygen_ms)}.`;
+    ui.currentDoc = "original";
+  },
+  async sign() {
+    const res = await api("POST", "/api/sign", { encoding: $("#encoding").value });
+    $("#last-action").textContent = `${res.detail} Signed in ${fmtMs(res.sign_ms)}.`;
+    ui.currentDoc = "signed";
+  },
+  async verify() {
+    const res = await api("POST", "/api/verify", { document: ui.currentDoc });
+    $("#last-action").textContent = `Bob verified “${DOC_NAMES[res.document]}” in ${fmtMs(res.verify_ms)}.`;
+    stampSeal();
+  },
+  async tamper() {
+    const res = await api("POST", "/api/tamper");
+    $("#last-action").textContent = res.detail;
+    ui.currentDoc = "tampered";
+  },
+  async forge() {
+    const res = await api("POST", "/api/forge");
+    $("#last-action").textContent = res.detail;
+    ui.currentDoc = "forged";
+  },
+};
+
+async function upload(file) {
+  await run("contract", async () => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await api("POST", "/api/upload", form);
+    $("#last-action").textContent = res.detail;
+    ui.currentDoc = "original";
+  });
+  $("#upload").value = "";
+}
+
+async function reset() {
+  await run("contract", async () => {
+    await api("POST", "/api/reset");
+    ui.currentDoc = "original";
+    $("#last-action").textContent = "";
+  });
+}
+
+// ------------------------------------------------------------------ rendering
+
+function stepState(name, st) {
+  const docs = st ? st.documents : {};
+  const done = st ? st.steps_done : [];
+  const has = (r) => Boolean(docs[r]);
+  const enabled = {
+    contract: true,
+    key: has("original"),
+    sign: has("original") && Boolean(st && st.alice),
+    verify: has(ui.currentDoc),
+    tamper: has("signed"),
+    forge: has("signed"),
+  }[name];
+  const doneMap = {
+    contract: done.includes("contract"),
+    key: done.includes("key"),
+    sign: done.includes("sign"),
+    verify: done.includes("verify"),
+    tamper: done.includes("tamper"),
+    forge: done.includes("forge"),
+  };
+  return { enabled, done: doneMap[name] };
+}
+
+function render() {
+  const st = ui.state;
+  renderSteps(st);
+  renderTrust(st);
+  renderDocument(st);
+  renderReport(st);
+  $("#reset").disabled = ui.busy;
+  $("#run-compare").disabled = ui.busy || !(st && st.documents.original);
+}
+
+function renderSteps(st) {
+  let currentAssigned = false;
+  for (const li of $$(".step")) {
+    const name = li.dataset.step;
+    const { enabled, done } = stepState(name, st);
+    li.classList.toggle("done", done);
+    li.classList.toggle("locked", !enabled);
+    const isCurrent = enabled && !done && !currentAssigned;
+    li.classList.toggle("current", isCurrent);
+    if (isCurrent) currentAssigned = true;
+    for (const b of $$("button", li)) b.disabled = ui.busy || !enabled;
+  }
+  const fileLabel = $("label.file-button");
+  fileLabel.classList.toggle("disabled", ui.busy);
+  $("#upload").disabled = ui.busy;
+  $("#algorithm").disabled = ui.busy || !(st && st.documents.original);
+  $("#encoding").disabled = ui.busy || !(st && st.alice);
+
+  const hint = $("#key-hint");
+  hint.textContent = "";
+  if (st && st.alice) {
+    hint.append(
+      "Alice's key ",
+      el("span", { class: "fp", text: st.alice.short }),
+      ` · public key ${fmtBytes(st.alice.pk_bytes)}`
+    );
+  }
+}
+
+function renderTrust(st) {
+  const list = $("#trust-list");
+  list.textContent = "";
+  if (!st || !st.alice) {
+    list.append(el("li", { class: "empty", text: "None yet. Alice's key appears here once generated." }));
+    return;
+  }
+  list.append(el("li", {}, el("span", { text: `Alice · ${st.alice.algorithm}` }), el("span", { class: "fp", text: st.alice.short })));
+  if (st.mallory) {
+    list.append(
+      el("li", { class: "not-trusted", title: "Not in Bob's trust store" },
+        el("span", { text: "Mallory (not trusted)" }), el("span", { class: "fp", text: st.mallory.short }))
+    );
+  }
+}
+
+let shownUrl = null;
+
+function renderDocument(st) {
+  const docs = st ? st.documents : {};
+  if (!docs[ui.currentDoc]) ui.currentDoc = "original";
+  for (const tab of $$(".doc-tabs [role=tab]")) {
+    const role = tab.dataset.doc;
+    tab.disabled = ui.busy || !docs[role];
+    tab.setAttribute("aria-selected", String(role === ui.currentDoc && Boolean(docs[role])));
+  }
+  const doc = docs[ui.currentDoc];
+  const iframe = $("#pdf");
+  const pageText = $("#page-text");
+  for (const b of $$(".doc-mode button")) {
+    b.setAttribute("aria-pressed", String(b.dataset.mode === ui.docMode));
+    b.disabled = ui.busy || !doc;
+  }
+  if (!doc) {
+    iframe.hidden = true;
+    pageText.hidden = true;
+    $("#empty-doc").hidden = false;
+    $("#doc-meta").textContent = "";
+    iframe.removeAttribute("src");
+    shownUrl = null;
+  } else {
+    $("#empty-doc").hidden = true;
+    const version = `${doc.bytes}-${ui.currentDoc}-${st.steps_done.join(".")}`;
+    iframe.hidden = ui.docMode !== "pdf";
+    pageText.hidden = ui.docMode !== "text";
+    if (ui.docMode === "pdf") {
+      const url = `${doc.url}?v=${version}#toolbar=0&navpanes=0&view=FitH`;
+      if (url !== shownUrl) {
+        iframe.src = url;
+        shownUrl = url;
+      }
+    } else {
+      showPageText(ui.currentDoc, version);
+    }
+    const name = ui.currentDoc === "original" && st.source_name ? st.source_name : DOC_NAMES[ui.currentDoc];
+    $("#doc-meta").textContent = `${name} · ${fmtBytes(doc.bytes)}`;
+  }
+  renderSeal(st);
+}
+
+async function showPageText(role, version) {
+  const key = `${role}:${version}`;
+  const box = $("#page-text");
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  let data = ui.textCache.get(key);
+  if (!data) {
+    try {
+      data = await api("GET", `/api/text/${role}`);
+      ui.textCache.set(key, data);
+    } catch (err) {
+      data = { pages: [] };
+    }
+  }
+  if (box.dataset.key !== key) return; // a newer document was selected meanwhile
+  box.textContent = "";
+  const hasText = data.pages.some((p) => p.some((t) => t.t.trim()));
+  if (!hasText) {
+    box.append(el("p", { class: "no-text", text: "This PDF has no extractable text. Switch to “PDF file” to see it." }));
+    return;
+  }
+  for (const page of data.pages) {
+    const div = el("div", { class: "page" });
+    for (const tok of page) div.append(tok.changed ? el("mark", { class: "changed", text: tok.t }) : tok.t);
+    box.append(div);
+  }
+}
+
+function renderSeal(st) {
+  const seal = $("#seal");
+  const v = st && st.last_verify;
+  if (!v || v.document !== ui.currentDoc || !st.documents[ui.currentDoc]) {
+    seal.hidden = true;
+    return;
+  }
+  seal.hidden = false;
+  seal.dataset.status = v.status;
+  $("#seal-label").textContent = v.label;
+  $("#seal-sub").textContent = v.algorithm ? `${STATUS_SUB[v.status]} · ${v.algorithm}` : STATUS_SUB[v.status];
+}
+
+function stampSeal() {
+  // re-render first so the seal exists, then replay the stamp animation once
+  requestAnimationFrame(() => {
+    const seal = $("#seal");
+    seal.classList.remove("stamp");
+    void seal.offsetWidth;
+    seal.classList.add("stamp");
+  });
+}
+
+function fact(dl, term, value, cls) {
+  dl.append(el("dt", { text: term }), el("dd", cls ? { class: cls } : {}, value));
+}
+
+function renderReport(st) {
+  const v = st && st.last_verify;
+  const s = st && st.last_sign;
+  $("#report-empty").hidden = Boolean(v || s);
+
+  const vb = $("#report-verify");
+  vb.hidden = !v;
+  if (v) {
+    const verdict = $("#verdict");
+    verdict.dataset.status = v.status;
+    verdict.textContent = v.label;
+    $("#verdict-detail").textContent = v.detail.charAt(0).toUpperCase() + v.detail.slice(1) + ".";
+    const dl = $("#verify-facts");
+    dl.textContent = "";
+    fact(dl, "Document", DOC_NAMES[v.document]);
+    if (v.algorithm) {
+      fact(dl, "Algorithm", `${v.algorithm}${v.nist_level ? ` · level ${v.nist_level}` : ""}`);
+      fact(dl, "Digest", v.digest_alg.toUpperCase().replace("SHA", "SHA-"));
+      fact(dl, "Signature", fmtBytes(v.signature_bytes));
+      fact(dl, "Verify time", fmtMs(v.verify_ms));
+      const trusted = v.trusted_short.includes(v.signer_short);
+      fact(dl, "Signer key", el("span", { class: "fp", text: v.signer_short }));
+      fact(dl, "Bob trusts", v.trusted_short.length
+        ? el("span", { class: "fp", text: v.trusted_short.join(", ") }) : "nobody", trusted ? "match" : "mismatch");
+      fact(dl, "Signed at", v.signed_at.replace("T", " ").replace("Z", " UTC"));
+    } else {
+      fact(dl, "Verify time", fmtMs(v.verify_ms));
+    }
+  }
+
+  const sb = $("#report-sign");
+  sb.hidden = !s;
+  if (s) {
+    const dl = $("#sign-facts");
+    dl.textContent = "";
+    fact(dl, "Algorithm", s.algorithm);
+    fact(dl, "Sign time", fmtMs(s.sign_ms));
+    fact(dl, "Signature", `${fmtBytes(s.signature_bytes)} (${s.encoding})`);
+    fact(dl, "Public key", fmtBytes(s.public_key_bytes));
+    fact(dl, "File size", `${fmtBytes(s.original_bytes)} → ${fmtBytes(s.signed_bytes)}`);
+    fact(dl, "Growth", `+${fmtBytes(s.added_bytes)} (+${s.bloat_pct.toLocaleString("en-US")}%)`);
+    renderSizeCompare(s);
+  }
+}
+
+function renderSizeCompare(s) {
+  const box = $("#size-compare");
+  box.textContent = "";
+  const ref = 72; // ECDSA-P256 DER signature, upper bound
+  const max = Math.max(s.signature_bytes, ref);
+  const row = (name, bytes, isRef) => {
+    const pct = Math.max((bytes / max) * 100, 0.6);
+    const fill = el("span", { class: isRef ? "fill ref" : "fill" });
+    fill.style.width = `${pct}%`;
+    const value = el("span", { class: pct < 35 ? "value outside" : "value", text: fmtBytes(bytes) });
+    if (pct < 35) value.style.left = `calc(${pct}% + 0.4rem)`;
+    return el("div", { class: "size-row" }, el("span", { class: "name", text: name }), el("div", { class: "size-bar" }, fill, value));
+  };
+  box.append(row(s.algorithm, s.signature_bytes, false), row("ECDSA-P256", ref, true));
+  if (s.algorithm !== "ECDSA-P256") {
+    const ratio = s.signature_bytes / ref;
+    box.append(el("p", { class: "size-ratio", text: `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× the size of an ECDSA-P256 signature` }));
+  }
+}
+
+// ------------------------------------------------------------------ compare view
+
+function renderCompare() {
+  const table = $("#compare-table");
+  const rows = [...ui.compareRows];
+  table.hidden = rows.length === 0;
+  if (!rows.length) return;
+  const { key, dir } = ui.sort;
+  if (key) {
+    rows.sort((a, b) => {
+      const x = a[key], y = b[key];
+      if (typeof x === "string") return x.localeCompare(y) * dir;
+      return ((x ?? -1) - (y ?? -1)) * dir;
+    });
+  }
+  for (const th of $$("th", table)) {
+    th.setAttribute("aria-sort", th.dataset.sort === key ? (dir === 1 ? "ascending" : "descending") : "none");
+  }
+  const maxLog = Math.log10(Math.max(...rows.map((r) => r.sig_bytes)));
+  const minLog = Math.log10(Math.min(...rows.map((r) => r.sig_bytes))) - 0.3;
+  const tbody = $("tbody", table);
+  tbody.textContent = "";
+  for (const r of rows) {
+    const pct = ((Math.log10(r.sig_bytes) - minLog) / (maxLog - minLog)) * 100;
+    const fill = el("div", { class: "fill" });
+    fill.style.width = `${Math.max(pct, 2)}%`;
+    tbody.append(
+      el("tr", { class: `family-${r.family}` },
+        el("td", { class: "alg" }, r.algorithm, el("span", { class: "family", text: FAMILY_NAMES[r.family] })),
+        el("td", { class: "num", text: r.nist_level ?? "–" }),
+        el("td", {}, el("div", { class: "cell-bar" }, el("div", { class: "track" }, fill), el("span", { class: "bytes", text: fmtBytes(r.sig_bytes) }))),
+        el("td", { class: "num", text: fmtBytes(r.pk_bytes) }),
+        el("td", { class: "num", text: `+${r.bloat_pct.toLocaleString("en-US")}%` }),
+        el("td", { class: "num", text: fmtMs(r.keygen_ms) }),
+        el("td", { class: "num", text: fmtMs(r.sign_ms) }),
+        el("td", { class: "num", text: fmtMs(r.verify_ms) }),
+      )
+    );
+  }
+}
+
+// ------------------------------------------------------------------ wiring
+
+function switchView(view) {
+  for (const b of $$(".view-tab")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+  $("#view-demo").hidden = view !== "demo";
+  $("#view-compare").hidden = view !== "compare";
+  document.body.classList.toggle("demo-mode", view === "demo");
+}
+
+function fillAlgorithms() {
+  const select = $("#algorithm");
+  const groups = {};
+  for (const a of ui.algorithms) {
+    if (!groups[a.family]) {
+      groups[a.family] = el("optgroup", { label: FAMILY_NAMES[a.family] });
+      select.append(groups[a.family]);
+    }
+    const note = a.core ? "" : " · SHA-256 pre-hash";
+    const label = `${a.name} (${fmtBytes(a.sig_bytes)})${note}`;
+    groups[a.family].append(el("option", { value: a.name, text: label }));
+  }
+  select.value = "ML-DSA-65";
+}
+
+async function init() {
+  for (const b of $$("[data-action]")) {
+    const step = b.closest(".step").dataset.step;
+    b.addEventListener("click", () => run(step, actions[b.dataset.action]));
+  }
+  $("#upload").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (file) upload(file);
+  });
+  $("#reset").addEventListener("click", reset);
+  for (const tab of $$(".doc-tabs [role=tab]")) {
+    tab.addEventListener("click", () => {
+      ui.currentDoc = tab.dataset.doc;
+      render();
+    });
+  }
+  for (const b of $$(".view-tab")) b.addEventListener("click", () => switchView(b.dataset.view));
+  for (const b of $$(".doc-mode button")) {
+    b.addEventListener("click", () => {
+      ui.docMode = b.dataset.mode;
+      render();
+    });
+  }
+  $("#run-compare").addEventListener("click", () =>
+    run("compare", async () => {
+      ui.compareRows = (await api("POST", "/api/compare")).rows;
+      renderCompare();
+    })
+  );
+  for (const th of $$("#compare-table th")) {
+    th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      ui.sort = { key, dir: ui.sort.key === key ? -ui.sort.dir : 1 };
+      renderCompare();
+    });
+  }
+
+  const [state, algs] = await Promise.all([api("GET", "/api/state"), api("GET", "/api/algorithms")]);
+  ui.state = state;
+  ui.algorithms = algs.algorithms;
+  fillAlgorithms();
+  if (state.algorithm) $("#algorithm").value = state.algorithm;
+  render();
+}
+
+init().catch((err) => showError("contract", `Could not reach the demo server: ${err.message}`));
