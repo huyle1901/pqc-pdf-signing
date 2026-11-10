@@ -1,0 +1,106 @@
+# pqc-pdf-signing — Post-Quantum Digital Signatures (FIPS 204 & FIPS 205) for PDF Documents
+
+Mini project for the course *New Trends in IT* (MSc Computer Science, HCMUT). The code consists of:
+
+- `crypto_wrapper` — a unified signing interface for RSA, ECDSA, ML-DSA (FIPS 204), SLH-DSA (FIPS 205) and the hybrid ECDSA-P256 + ML-DSA-44.
+- `pdf_signer` — ByteRange-style PDF signing/verification (incremental update), verification against a trusted key, tamper/attack demo.
+- `benchmark_runner` — 3 experiments, CSV output.
+- `plot_generator` — figures from the CSVs.
+
+## Requirements
+
+- macOS arm64 (official measurement machine) or Linux / Docker
+- [uv](https://docs.astral.sh/uv/), Homebrew `cmake`, `openssl@3`, `gitleaks`
+
+## Setup
+
+```bash
+brew install cmake openssl@3 gitleaks
+bash scripts/build_liboqs.sh     # builds liboqs 0.16.0 with pinned flags into third_party/
+uv sync
+git config core.hooksPath scripts/git-hooks
+uv run pytest -q
+```
+
+## Live demo
+
+**Web UI (recommended for the class):**
+
+```bash
+uv run pqc-pdf ui            # opens http://127.0.0.1:8765/ — fully offline
+```
+
+Six steps: create (or upload) a contract → generate Alice's key (any of the 15 algorithms) →
+sign → Bob verifies (`VALID`) → Mallory changes 1,000,000 to 9,000,000 (`INVALID SIGNATURE`,
+the changed amount is highlighted) → Mallory re-signs with her own key (`UNTRUSTED SIGNER`).
+The *Compare algorithms* view signs the same contract with every algorithm and shows signature
+size, file growth and timings. *Page text* shows the extracted text with changes highlighted;
+*PDF file* shows the real PDF in the browser's viewer.
+
+**Terminal version:**
+
+```bash
+bash scripts/demo.sh          # pauses before each step; --auto runs without pauses
+```
+
+## CLI
+
+```bash
+uv run pqc-pdf algorithms                                   # algorithms + key/signature sizes
+uv run pqc-pdf fixtures --out data                          # demo contract + 100KB/5MB/50MB PDFs
+uv run pqc-pdf keygen --alg ML-DSA-65 --out keys/alice      # keys/alice.pub.json + .key.json
+uv run pqc-pdf sign data/contract_demo.pdf --key keys/alice.key.json --out signed.pdf
+uv run pqc-pdf verify signed.pdf --trusted-key keys/alice.pub.json
+uv run pqc-pdf inspect signed.pdf
+uv run pqc-pdf tamper signed.pdf --out tampered.pdf
+uv run pqc-pdf attack-resign signed.pdf --out forged.pdf
+uv run pqc-pdf sample-csv --out results/sample              # FAKE sample CSVs (layout only)
+```
+
+`verify` exit codes: 0 `VALID`, 2 `INVALID_SIGNATURE`, 3 `UNTRUSTED_SIGNER`,
+4 `MODIFIED_AFTER_SIGNING`, 5 `NOT_SIGNED`, 1 usage error.
+
+## Benchmark
+
+```bash
+bash scripts/run_all_experiments.sh          # full profile + figures (plug in, close heavy apps)
+uv run pqc-pdf bench --profile quick         # ~15 s smoke run
+uv run pqc-pdf bench --profile full --only exp3
+uv run pqc-pdf plots results/<run-id>        # PNG (300 dpi) + SVG figures into <run-id>/figures/
+```
+
+Each run writes `results/<YYYYMMDD-HHMMSS>-<machine>/` with seven CSVs (see
+`docs/csv-data-dictionary.md`), `env.json` (machine, versions, liboqs build flags) and, after
+`plots`, `figures/`. `results/sample/` is **fake** data for layout work only.
+
+| Experiment | What it measures | CSV |
+|---|---|---|
+| 1 | Key generation / signing / verification time and key & signature sizes for 15 algorithms; ML-DSA signing-time distribution (5,000 samples each) | `exp1_*.csv` |
+| 2 | 100 KB / 5 MB / 50 MB documents: pure vs application pre-hash vs HashSLH-DSA, peak memory; SLH-DSA SHA-2 vs SHAKE | `exp2_*.csv` |
+| 3 | PDF size increase after signing, Base64 vs binary signature storage | `exp3_pdf_bloat.csv` |
+
+## Docker (reproducibility)
+
+Official numbers come from the native macOS run; the image reproduces everything on Linux.
+
+```bash
+docker build -t pqc-pdf-signing .
+docker run --rm pqc-pdf-signing algorithms
+docker run --rm pqc-pdf-signing bench --profile quick --out /tmp/results
+docker run --rm -p 8765:8765 pqc-pdf-signing ui --host 0.0.0.0 --no-open   # http://127.0.0.1:8765/
+docker run --rm --entrypoint bash pqc-pdf-signing scripts/demo.sh --auto
+```
+
+## Tests
+
+```bash
+uv run pytest -q                       # unit + API + end-to-end UI tests
+uv run playwright install chromium     # once, for the end-to-end UI tests (skipped otherwise)
+```
+
+## Documentation
+
+- Design: `docs/design/2026-11-10-pqc-pdf-signing-design.md`
+- CSV data dictionary (for the evaluation team): `docs/csv-data-dictionary.md`
+- Architecture, signing model and measurement environment (report Chapter 3.1): `docs/architecture.md`
+- Contributor guide (setup, architecture, project rules): `AGENTS.md`

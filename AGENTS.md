@@ -1,0 +1,115 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository.
+
+Course mini project (*New Trends in IT*, MSc CS, HCMUT): post-quantum signatures — FIPS 204
+**ML-DSA** and FIPS 205 **SLH-DSA** — applied to PDF signing and benchmarked against RSA/ECDSA
+and a hybrid ECDSA+ML-DSA scheme. This repo is the code half; teammates build slides and the
+report from the CSVs/figures it produces, so the CSV contract matters as much as the code.
+
+- Design spec (binding authority): `docs/design/2026-11-10-pqc-pdf-signing-design.md`
+- Per-spec implementation plans (S0–S5): `docs/plans/`
+- CSV contract with the evaluation team: `docs/csv-data-dictionary.md`
+
+## Setup and commands
+
+```bash
+brew install cmake openssl@3 gitleaks          # macOS prerequisites; uv must be installed
+bash scripts/build_liboqs.sh                   # pinned liboqs 0.16.0 -> third_party/liboqs-install
+uv sync                                        # Python 3.12 venv (system 3.14 is not supported)
+git config core.hooksPath scripts/git-hooks    # gitleaks + private-key pre-commit guard
+
+uv run pytest -q                                           # full suite (~2 s)
+uv run pytest tests/test_crypto_wrapper.py -q              # one file
+uv run pytest "tests/test_crypto_wrapper.py::test_roundtrip[ML-DSA-65]" -q   # one param case
+uv run ruff check . && uv run ruff format .                # docs/ and third_party/ are excluded
+uv run pqc-pdf algorithms                                  # sanity check: 16 rows, no MISSING
+uv run pqc-pdf sample-csv --out results/sample             # regenerate FAKE sample CSVs
+uv run pqc-pdf ui                                          # demo web UI on 127.0.0.1:8765
+bash scripts/demo.sh --auto                                # terminal demo, no pauses
+uv run playwright install chromium                         # once; enables tests/e2e (else skipped)
+```
+
+UI screenshots for visual review (Playwright):
+`uv run pqc-pdf ui --no-open --port 8799 &` then
+`uv run python scripts/ui_screenshots.py --url http://127.0.0.1:8799/` → `results/ui-screenshots/`.
+Restart the server after changing Python code (no auto-reload).
+
+`bash scripts/build_liboqs.sh --clean` rebuilds liboqs from scratch (~20 s on the M5 Pro).
+
+## Architecture (big picture)
+
+```
+algorithms.py ──► crypto_wrapper.py ──► pdf_signer.py (S2) ──► cli.py (`pqc-pdf`)
+   (registry)      (UnifiedSigner)          │
+        │                 │                 ▼
+        └────────► benchmark_runner.py (S3) ──► csv_schema.write_csv ──► results/<run-id>/*.csv
+                                                                          │
+                                              plot_generator.py (S4) ◄────┘
+oqs_loader.py: the only way any module obtains liboqs
+```
+
+- **`oqs_loader.load_oqs()` is the single gate to liboqs.** It `dlopen`s the pinned library itself
+  and checks `BUILD_INFO.json` flags first. When liboqs-python cannot find a
+  liboqs it clones and builds one into `~/_oqs` with its own default CMake flags (uncontrolled
+  build = unusable benchmark numbers); the loader checks our pinned
+  build exists *before* importing `oqs`, then verifies version `0.16.0` and that the loaded
+  dylib lives inside `install_dir()` (`$OQS_INSTALL_PATH` or `third_party/liboqs-install`,
+  resolved from the package path, not cwd). It also filters liboqs-python's INFO logging, which
+  otherwise prints to stdout and corrupts CLI output. Never `import oqs` directly.
+- **`algorithms.ALGORITHMS` is the source of truth for names.** Display names (e.g.
+  `SLH-DSA-SHA2-128f`) appear verbatim in CLI output, CSV `algorithm` columns and figures; the
+  tuple order is the display order. Each entry also fixes the NIST category and the `digest_alg`
+  used for PDF payload hashing, matched to classical security strength λ (FIPS 204 §5.4 / FIPS 205
+  §10.2): SHA-256 for λ=128 (ML-DSA-44, SLH-DSA-128x, hybrid, RSA, ECDSA-P256), SHA-384 for
+  λ=192 (ML-DSA-65, SLH-DSA-192x, ECDSA-P384), SHA-512 for λ=256 (ML-DSA-87, SLH-DSA-256x).
+  `core=False` marks HashSLH-DSA, which is only used in experiment 2A.
+- **`UnifiedSigner` keeps keys loaded on purpose.** `generate_keypair()`/`load_keypair()` load the
+  secret key once so `sign()` times signing only; `verify()` caches the parsed public key so it
+  excludes key parsing. Benchmarks depend on this — don't move key parsing into `sign`/`verify`.
+  `verify()` must return `False` (never raise) for malformed signatures or keys; the PDF verifier
+  maps results to statuses and the live demo cannot crash.
+- **Key encodings differ by family:** classical = DER SubjectPublicKeyInfo / PKCS#8; PQC = raw
+  liboqs bytes; hybrid = `pack_parts(ml_dsa_part, ecdsa_part)` (u32 big-endian length prefixes,
+  strict: trailing bytes are an error). Hybrid components sign `HYBRID_LABEL + message` and both
+  must verify. ECDSA DER signatures vary in length (≤ 72 B for P-256, sometimes < 70).
+- **Key files:** `<prefix>.pub.json` (with a fingerprint = sha256(alg‖0x00‖pk), checked on load)
+  and `<prefix>.key.json` (mode 0600). Both patterns are gitignored.
+- **CSV contract:** every CSV is written through `csv_schema.write_csv`, which picks the schema
+  by file name and rejects missing/extra columns. `results/sample/` holds FAKE data
+  (`run_id=SAMPLE-FAKE`) generated by `sample_data.py`; a test asserts the committed sample files
+  equal the generator output, so regenerate them after changing the generator or a schema.
+
+- **PDF signing (`pdf_signer.py`)** never rewrites the original: `sign_bytes` appends a
+  **canonical, hand-written incremental update** (`_canonical_update`: new `/Info` with the
+  `/PQC_*` fields, optional signature stream, classic xref, trailer with `/Prev`). `verify`
+  rebuilds that update from the signed fields and requires `file[L:]` to match byte for byte —
+  this is what stops "shadow update" attacks; do not switch back to pypdf's incremental writer.
+  The signed payload is canonical JSON binding alg, digest alg, signed length, digest, key
+  fingerprint and time; `sign_bytes` self-checks the signature (catches mismatched key pairs).
+  Verification order: NOT_SIGNED → INVALID_SIGNATURE → MODIFIED_AFTER_SIGNING →
+  UNTRUSTED_SIGNER → VALID. Encrypted PDFs are refused.
+- **Web UI (`web/`)**: `session.py` holds all demo logic and returns JSON-ready dicts (testable
+  without HTTP); `app.py` is a thin FastAPI layer; `static/` is vanilla JS/CSS with vendored
+  fonts and no external requests (a test enforces this). Design tokens are in
+  `styles.css` `:root`.
+
+Planned modules (see spec): `benchmark_runner.py` + `envinfo.py`
+(3 experiments, `env.json`), `plot_generator.py`. `fixtures.py` already generates the demo contract
+and the synthetic 100 KB / 5 MB / 50 MB PDFs (deterministic per seed).
+
+## Project rules
+
+1. liboqs version and CMake flags are part of the experiment (note: the SHA-2/SHA-3 OpenSSL flags do
+   not affect ML-DSA/SLH-DSA, which hash with their own portable C code): change them only together in
+   `scripts/build_liboqs.sh`, the Dockerfile and the spec. `BUILD_INFO.json` records them.
+2. A CSV schema change requires updating `docs/csv-data-dictionary.md` (a test checks every
+   column is documented), regenerating `results/sample/`, and telling the evaluation team.
+3. Never write `SAMPLE-FAKE` rows into real results or present sample numbers as data.
+4. Never trust the public key embedded in a PDF; verification requires a trusted key/trust store.
+5. Official benchmark numbers come from native macOS runs only; Docker is for reproducibility.
+6. Benchmark code records measurements and never encodes an expected conclusion.
+7. The module names `crypto_wrapper`, `pdf_signer`, `benchmark_runner`, `plot_generator` are
+   referenced by the team's report — do not rename them.
+8. All repo documentation, comments, CSV columns and figure labels are in English.
+9. Work spec by spec: plan in `docs/plans/`, TDD, English Conventional Commits.

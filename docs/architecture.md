@@ -1,0 +1,159 @@
+# Software Architecture & Experimental Environment (report Chapter 3.1)
+
+Material for Chapter 3.1 and the architecture slides. Diagrams are Mermaid (render on GitHub, in
+VS Code, or paste into <https://mermaid.live>).
+
+## 3.1.1 Module structure
+
+```mermaid
+flowchart LR
+    subgraph core["pqc_sign (Python 3.12)"]
+        ALG["algorithms.py<br/>registry: 16 algorithms,<br/>NIST category, digest"]
+        CW["crypto_wrapper.py<br/>UnifiedSigner"]
+        PS["pdf_signer.py<br/>sign / verify / tamper / forge"]
+        BR["benchmark_runner.py<br/>experiments 1–3"]
+        PG["plot_generator.py<br/>figures"]
+        CSV["csv_schema.py<br/>frozen CSV contract"]
+        ENV["envinfo.py<br/>env.json"]
+        CLI["cli.py<br/>pqc-pdf"]
+        WEB["web/<br/>FastAPI + vanilla JS demo"]
+    end
+    OQS["liboqs 0.16.0 (C)<br/>ML-DSA · SLH-DSA"]
+    CRY["cryptography / OpenSSL<br/>RSA-PSS · ECDSA"]
+    PYPDF["pypdf<br/>incremental update"]
+
+    ALG --> CW
+    CW -->|"liboqs-python<br/>(via oqs_loader)"| OQS
+    CW --> CRY
+    CW --> PS
+    PS --> PYPDF
+    CW --> BR
+    PS --> BR
+    BR --> CSV
+    ENV --> BR
+    CSV --> PG
+    PS --> CLI
+    BR --> CLI
+    PG --> CLI
+    PS --> WEB
+```
+
+| Module | Responsibility |
+|---|---|
+| `crypto_wrapper.py` | `UnifiedSigner`: one keygen/sign/verify interface over RSA-PSS, ECDSA (cryptography) and ML-DSA / SLH-DSA / HashSLH-DSA (liboqs), plus the simplified composite hybrid ECDSA-P256 + ML-DSA-44. Keeps the secret key loaded so `sign()` measures signing only; caches parsed public keys so `verify()` excludes parsing. Key files with fingerprints. |
+| `pdf_signer.py` | ByteRange-style PDF signing via an incremental update; verification against trusted keys with five statuses; tamper and attacker re-sign simulations. |
+| `benchmark_runner.py` | The three experiments; writes the seven CSVs and `env.json`. |
+| `plot_generator.py` | Slide-ready figures (PNG 300 dpi + SVG) from a results directory. |
+| `oqs_loader.py` | Pins liboqs to the repository's own source build (blocks liboqs-python's auto-install). |
+| `web/` | Offline demo UI (`pqc-pdf ui`). |
+
+## 3.1.2 PDF signing model
+
+The original file is never rewritten. The signature lives in an incremental update appended
+after the original bytes, so the signed range is simply `file[0 : L]` — the same idea as the
+`/ByteRange` of a PAdES signature, without the CMS/X.509 layer.
+
+**The update itself is canonical.** The tool writes the update by hand in one fixed,
+deterministic format: a new document-information dictionary holding the `/PQC_*` fields (plus,
+for the binary encoding, one stream object with the raw signature), a classic xref section for
+those objects only, and a trailer pointing back to the original (`/Prev`). It never redefines an
+original object. The verifier rebuilds the expected update from the signed fields and requires
+`file[L:]` to match it **byte for byte**. Consequently nothing outside the signed range is
+unauthenticated except the signature value itself, which is checked cryptographically — an
+attacker cannot add a "shadow" update that overrides page content, and any appended data is
+reported as `MODIFIED_AFTER_SIGNING`.
+
+```
+┌──────────────────────────────── signed.pdf ────────────────────────────────┐
+│ original PDF bytes B  (length L)                     │ canonical update     │
+│ %PDF-1.x … objects … xref … trailer … %%EOF          │ N 0 obj <</PQC_*>>   │
+│ ◄──────────────── covered by the signature ────────► │ xref … trailer %%EOF │
+└──────────────────────────────────────────────────────┴──────────────────────┘
+                                                         rebuilt and compared
+                                                         byte for byte by verify
+```
+
+Signed payload (canonical JSON, sorted keys, no spaces):
+
+```json
+{"alg":"ML-DSA-65","digest":"<SHA-384(B) hex>","digest_alg":"sha384",
+ "key_fingerprint":"<SHA-256(alg‖0x00‖pk) hex>","signed_at":"2026-11-10T08:00:00Z",
+ "signed_length":L,"v":"PQC-PDF-SIG-v1"}
+```
+
+The digest matches the algorithm's classical security strength (FIPS 204 §5.4 / FIPS 205 §10.2
+pre-hash rule): SHA-256 for λ = 128, SHA-384 for λ = 192, SHA-512 for λ = 256. Binding `alg` and
+`digest_alg` prevents algorithm/hash downgrade; binding `signed_at` and the fingerprint makes
+every displayed field tamper-evident.
+
+```mermaid
+sequenceDiagram
+    participant A as Alice (signer)
+    participant F as signed.pdf
+    participant B as Bob (verifier)
+    A->>A: B = original bytes, L = len(B)
+    A->>A: payload = JSON(alg, digest_alg, L, H(B), fp(pk), time)
+    A->>A: sig = Sign(sk, payload)
+    A->>F: append the canonical update: new /Info with /PQC_* (sig, pk, fields)
+    B->>F: read /PQC_* from the latest /Info
+    B->>B: rebuild payload from H(file[0:L]) and the fields
+    B->>B: Verify(pk_embedded, payload, sig)?
+    alt math fails
+        B-->>B: INVALID_SIGNATURE
+    else file[L:] differs from the rebuilt canonical update
+        B-->>B: MODIFIED_AFTER_SIGNING
+    else fp(pk_embedded) not in Bob's trusted keys
+        B-->>B: UNTRUSTED_SIGNER
+    else
+        B-->>B: VALID
+    end
+```
+
+**Why a trusted key is required.** The public key embedded in the PDF only lets the verifier
+check the mathematics. An attacker who edits the content can generate her own key pair and
+re-sign the whole file (`pqc-pdf attack-resign`); the result is mathematically valid with the
+embedded key. Only a key the verifier already trusts — a pinned key or, in production, a
+certificate chain (PKI) — exposes the forgery (`UNTRUSTED_SIGNER`).
+
+## 3.1.3 Verification statuses
+
+| Status | Exit code | Meaning |
+|---|---|---|
+| `VALID` | 0 | Signature verifies and the signer's key is trusted |
+| `INVALID_SIGNATURE` | 2 | Signed content or signature fields were modified (or malformed) |
+| `UNTRUSTED_SIGNER` | 3 | Mathematically valid, but signed with a key the verifier does not trust |
+| `MODIFIED_AFTER_SIGNING` | 4 | Anything after the signed bytes differs from the canonical signature update (appended or replaced data) |
+| `NOT_SIGNED` | 5 | No PQC signature found (or not a readable PDF) |
+
+## 3.1.4 Measurement environment
+
+Every benchmark run records its environment in `results/<run-id>/env.json`. The official run:
+
+| Item | Value |
+|---|---|
+| Machine | Apple M5 Pro (`Mac17,9`), 15 cores, 24 GB RAM, macOS 26 (Darwin 25.6, arm64) |
+| Runs | `results/20261110-142728-mac17-9` and `results/20261110-142931-mac17-9` (two consecutive full runs, ~123 s each, on battery power — recorded in `env.json`). Run-to-run difference of the exp1 medians: 0.4 % median, ≤ 11 % worst case (sub-millisecond operations) |
+| Python | 3.12 (uv-managed virtual environment) |
+| liboqs | 0.16.0, built from source (commit `5a1a854`), flags `BUILD_SHARED_LIBS=ON OQS_USE_OPENSSL=ON OQS_USE_SHA2_OPENSSL=ON OQS_USE_SHA3_OPENSSL=OFF OQS_DIST_BUILD=ON OQS_BUILD_ONLY_LIB=ON CMAKE_BUILD_TYPE=Release` |
+| Bindings / libraries | liboqs-python 0.16.0.2, cryptography 50.0.2 (OpenSSL), pypdf 7.0.0 |
+| Timing | `time.perf_counter_ns`, garbage collector disabled inside timed regions, warm-up runs discarded |
+| Key generation timing | key generation only — RSA/ECDSA keys are not DER-serialised inside the timed region |
+| Iterations (full profile) | 500 (RSA, ECDSA, ML-DSA, Hybrid) · 100 (SLH-DSA-128f) · 30 (other SLH-DSA) · 5,000 ML-DSA distribution samples · 10 per file-size cell |
+
+Implementation notes that affect interpretation (state them in the report):
+
+- liboqs's SLH-DSA (vendored slhdsa-c) hashes with its own **portable C** SHA-2/SHAKE code, and
+  ML-DSA uses liboqs's portable Keccak on arm64 — CPU hash instructions are not used, so SHA-2
+  vs SHAKE results compare software implementations.
+- In Experiment 2A, application pre-hashing uses Python `hashlib` (OpenSSL, hardware SHA-256)
+  while library-internal hashing uses portable C; pure SLH-DSA also hashes the message twice
+  (PRF_msg and H_msg).
+- Timings include the Python binding overhead (ctypes for liboqs, cffi/Rust for cryptography),
+  which is roughly constant per call and matters most for the fastest operations.
+- liboqs-python copies the message into a C buffer, so `pure` / HashSLH-DSA modes briefly hold
+  two copies of a document (≈ 2× file size of peak memory) and the copy time is part of the
+  library-call time.
+- Limitations: the new document-information dictionary replaces the original one, so viewers no
+  longer show the original title/author; encrypted PDFs are refused.
+- ML-DSA signing in liboqs is hedged (fresh randomness per call), so signing time varies from
+  call to call with the number of rejection-sampling iterations.

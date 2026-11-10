@@ -1,0 +1,11 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+third_party
+data
+demo
+results
+docs
+tests
+**/__pycache__
