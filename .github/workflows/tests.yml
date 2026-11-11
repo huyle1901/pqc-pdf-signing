@@ -1,0 +1,46 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake libssl-dev
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.7"
+
+      - name: Cache liboqs build
+        id: liboqs
+        uses: actions/cache@v4
+        with:
+          path: third_party/liboqs-install
+          key: liboqs-0.16.0-${{ runner.os }}-${{ hashFiles('scripts/build_liboqs.sh') }}
+
+      - name: Build liboqs 0.16.0 (pinned flags)
+        if: steps.liboqs.outputs.cache-hit != 'true'
+        run: bash scripts/build_liboqs.sh
+
+      - name: Python environment
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+
+      - name: Chromium for the end-to-end UI tests
+        run: uv run playwright install --with-deps chromium
+
+      - name: Tests
+        run: uv run pytest -q
+
+      - name: Benchmark smoke run (quick profile)
+        run: uv run pqc-pdf bench --profile quick --out /tmp/results
