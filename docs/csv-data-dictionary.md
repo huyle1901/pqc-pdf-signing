@@ -86,7 +86,10 @@ loop iteration); liboqs does not expose the count. Only counts come from it, nev
 | `iterations` | integer | – | Number of times the signing loop ran before a signature was accepted (≥ 1) |
 | `expected_iterations` | float | – | Theoretical expectation from FIPS 204 Table 1: 4.25 / 5.1 / 3.85 |
 
-The count follows a geometric distribution: P(k) = (1 − p)^(k−1) · p with p = 1 / expected.
+The count follows a geometric distribution: P(k) = (1 − p)^(k−1) · p with p = 1 / expected. The FIPS 204 values are
+analytical estimates (dominated by the z / r0 norm checks), so small deviations of a few percent
+in the observed mean are expected — e.g. the 2026-11-11 run measured 4.36 / 5.17 / 4.04 over
+2,000 signatures each.
 
 ---
 

@@ -144,7 +144,7 @@ Every benchmark run records its environment in `results/<run-id>/env.json`. The 
 | Item | Value |
 |---|---|
 | Machine | Apple M5 Pro (`Mac17,9`), 15 cores, 24 GB RAM, macOS 26 (Darwin 25.6, arm64) |
-| Runs | `results/20261110-142728-mac17-9` and `results/20261110-142931-mac17-9` (two consecutive full runs, ~123 s each, on battery power — recorded in `env.json`). Run-to-run difference of the exp1 medians: 0.4 % median, ≤ 11 % worst case (sub-millisecond operations) |
+| Runs | `results/20261111-085116-mac17-9` (latest, includes experiment 1C), `results/20261110-142728-mac17-9` and `results/20261110-142931-mac17-9` (two consecutive full runs, ~123 s each, on battery power — recorded in `env.json`). Run-to-run difference of the exp1 medians: 0.4 % median, ≤ 11 % worst case (sub-millisecond operations) |
 | Python | 3.12 (uv-managed virtual environment) |
 | liboqs | 0.16.0, built from source (commit `5a1a854`), flags `BUILD_SHARED_LIBS=ON OQS_USE_OPENSSL=ON OQS_USE_SHA2_OPENSSL=ON OQS_USE_SHA3_OPENSSL=OFF OQS_DIST_BUILD=ON OQS_BUILD_ONLY_LIB=ON CMAKE_BUILD_TYPE=Release` |
 | Bindings / libraries | liboqs-python 0.16.0.2, cryptography 50.0.2 (OpenSSL), pypdf 7.0.0 |

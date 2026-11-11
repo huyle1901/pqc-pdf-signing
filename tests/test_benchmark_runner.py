@@ -209,3 +209,32 @@ def test_exp1_keygen_timing_excludes_serialisation(monkeypatch):
     br.exp1(one, "r")
     assert calls["native"] == one.iterations_fast  # timed loop
     assert calls["keypair"] == one.warmup + 1  # warm-up + one serialised pair for sizes
+
+
+def test_parse_vmhwm_from_proc_status():
+    status = "Name:\tpython3\nVmPeak:\t  300000 kB\nVmHWM:\t   51234 kB\nVmRSS:\t   40000 kB\n"
+    assert br.parse_vmhwm(status) == 51234 * 1024
+    assert br.parse_vmhwm("Name:\tpython3\n") is None
+
+
+def test_memory_baseline_is_not_inherited_from_a_big_parent(tmp_path):
+    """A child started from a process with a large peak must still measure its own growth."""
+    big = make_synthetic_pdf(tmp_path / "big.pdf", 8 * 1024 * 1024)
+    ballast = bytearray(200 * 1024 * 1024)  # raise *this* process's peak RSS first
+    ballast[::4096] = b"x" * len(ballast[::4096])
+    out = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pqc_sign.benchmark_runner",
+            "--memory-cell",
+            "ML-DSA-65",
+            "pure",
+            str(big),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    del ballast
+    assert json.loads(out.stdout)["delta_rss_bytes"] >= 8 * 1024 * 1024

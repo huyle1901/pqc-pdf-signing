@@ -353,7 +353,29 @@ def exp2_timing(profile: Profile, run_id: str, files: dict[str, Path]) -> list[d
     return rows
 
 
+def parse_vmhwm(status: str) -> int | None:
+    """Peak resident set size in bytes from the text of Linux ``/proc/<pid>/status``."""
+    for line in status.splitlines():
+        if line.startswith("VmHWM:"):
+            value, unit = line.split()[1:3]
+            if unit.lower() != "kb":
+                raise ValueError(f"unexpected VmHWM unit {unit!r}")
+            return int(value) * 1024
+    return None
+
+
 def _maxrss_bytes() -> int:
+    """Peak RSS of *this* process image so far, in bytes.
+
+    On Linux ``ru_maxrss`` survives ``exec``, so a freshly started child would report its
+    parent's (e.g. pytest's) peak; ``VmHWM`` belongs to the new address space and starts from
+    zero at ``exec``. macOS reports ``ru_maxrss`` per process, in bytes.
+    """
+    status = Path("/proc/self/status")
+    if platform.system() == "Linux" and status.exists():
+        peak = parse_vmhwm(status.read_text())
+        if peak is not None:
+            return peak
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return rss if platform.system() == "Darwin" else rss * 1024
 
