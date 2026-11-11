@@ -44,6 +44,7 @@ class Profile:
     exp2_memory_files: tuple[str, ...]
     exp3_inputs: tuple[str, ...]
     algorithms: tuple[str, ...] | None = None  # None = all core algorithms
+    rejection_samples: int = 0  # experiment 1C (0 = skip)
 
 
 PROFILES: dict[str, Profile] = {
@@ -59,6 +60,7 @@ PROFILES: dict[str, Profile] = {
         exp2_memory=True,
         exp2_memory_files=("100KB", "5MB", "50MB"),
         exp3_inputs=("contract_demo.pdf", "contract_100KB.pdf"),
+        rejection_samples=2000,
     ),
     "quick": Profile(
         name="quick",
@@ -72,6 +74,7 @@ PROFILES: dict[str, Profile] = {
         exp2_memory=True,
         exp2_memory_files=("100KB",),
         exp3_inputs=("contract_demo.pdf", "contract_100KB.pdf"),
+        rejection_samples=50,
     ),
 }
 
@@ -251,6 +254,26 @@ def _mldsa_distribution(profile: Profile, run_id: str, spec: AlgorithmSpec) -> l
                 raise RuntimeError(f"{spec.name}: produced an invalid signature")
             rows.append(
                 {"run_id": run_id, "algorithm": spec.name, "sample": i, "sign_time_ms": elapsed}
+            )
+    return rows
+
+
+def exp1c(profile: Profile, run_id: str) -> list[dict]:
+    """ML-DSA rejection-sampling iterations per signature (reference implementation counts)."""
+    from pqc_sign.rejection import EXPECTED_ITERATIONS, signing_iterations
+
+    rows = []
+    for algorithm, expected in EXPECTED_ITERATIONS.items():
+        _progress(f"[exp1c] {algorithm}: {profile.rejection_samples} signatures")
+        for i, count in enumerate(signing_iterations(algorithm, profile.rejection_samples)):
+            rows.append(
+                {
+                    "run_id": run_id,
+                    "algorithm": algorithm,
+                    "sample": i,
+                    "iterations": count,
+                    "expected_iterations": expected,
+                }
             )
     return rows
 
@@ -547,6 +570,8 @@ def run(
         write_csv(run_dir / "exp1_summary.csv", summary)
         write_csv(run_dir / "exp1_mldsa_distribution.csv", dist)
         write_csv(run_dir / "exp2_sha2_vs_shake.csv", exp2_sha2_vs_shake(summary, run_id))
+        if profile.rejection_samples:
+            write_csv(run_dir / "exp1_mldsa_rejections.csv", exp1c(profile, run_id))
     if "exp2" in selected:
         write_csv(run_dir / "exp2_filesize_impact.csv", exp2_timing(profile, run_id, exp2_files))
         if profile.exp2_memory:

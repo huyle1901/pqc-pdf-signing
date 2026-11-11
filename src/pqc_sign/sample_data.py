@@ -145,6 +145,24 @@ def _exp1_distribution(rng: random.Random, n: int = 50) -> list[dict]:
     return rows
 
 
+def _exp1_rejections(rng: random.Random, n: int = 100) -> list[dict]:
+    rows = []
+    for name, reps in _MLDSA_EXPECTED_REPS.items():
+        p = 1 / reps
+        for i in range(n):
+            k = 1 + int(math.log(1 - rng.random()) / math.log(1 - p))
+            rows.append(
+                {
+                    "run_id": SAMPLE_RUN_ID,
+                    "algorithm": name,
+                    "sample": i,
+                    "iterations": k,
+                    "expected_iterations": reps,
+                }
+            )
+    return rows
+
+
 def _exp2(rng: random.Random, iterations: int = 3) -> tuple[list[dict], list[dict]]:
     timing, memory = [], []
     for label, size in _FILES.items():
@@ -266,6 +284,7 @@ def write_sample_results(out_dir: Path, seed: int = 0) -> list[Path]:
         "exp1_raw.csv": raw,
         "exp1_summary.csv": summary,
         "exp1_mldsa_distribution.csv": _exp1_distribution(rng),
+        "exp1_mldsa_rejections.csv": _exp1_rejections(rng),
         "exp2_filesize_impact.csv": timing,
         "exp2_memory.csv": memory,
         "exp2_sha2_vs_shake.csv": _exp2_sha2_vs_shake(rng),

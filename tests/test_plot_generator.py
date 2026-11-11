@@ -19,7 +19,7 @@ def test_all_figures_from_sample(tmp_path):
     paths = generate(run)
     names = {p.stem for p in paths}
     assert names == set(FIGURES)
-    assert len(FIGURES) == 13
+    assert len(FIGURES) == 14
     for p in paths:
         assert p.parent == run / "figures"
         assert p.stat().st_size > 1000

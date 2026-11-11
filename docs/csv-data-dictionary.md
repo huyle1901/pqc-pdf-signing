@@ -73,6 +73,21 @@ Interpretation hint: a right-skewed (long-tailed) distribution indicates a rando
 iterations. The theoretical expected number of iterations is ≈ 4.25 (44) / 5.1 (65) / 3.85 (87).
 Part of the tail may come from OS noise — state this limitation in the report.
 
+### `exp1_mldsa_rejections.csv` — rejection-sampling iterations per ML-DSA signature (experiment 1C)
+Used for: the bar chart of iteration counts against the theoretical geometric distribution
+(Chapter 4.1) — direct evidence for the long tail in `exp1_mldsa_distribution.csv`.
+Counted with the pure-Python reference implementation `dilithium-py` (one mask expansion per
+loop iteration); liboqs does not expose the count. Only counts come from it, never timings.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `run_id`, `algorithm` | | | As above (`ML-DSA-44/65/87`) |
+| `sample` | integer | – | Signature index (each signs a different random message) |
+| `iterations` | integer | – | Number of times the signing loop ran before a signature was accepted (≥ 1) |
+| `expected_iterations` | float | – | Theoretical expectation from FIPS 204 Table 1: 4.25 / 5.1 / 3.85 |
+
+The count follows a geometric distribution: P(k) = (1 − p)^(k−1) · p with p = 1 / expected.
+
 ---
 
 ## Experiment 2 — File size & hash functions

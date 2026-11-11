@@ -27,6 +27,9 @@ SCHEMAS: dict[str, tuple[str, ...]] = {
         "pk_bytes", "sk_bytes", "sig_bytes", "sig_bytes_min", "sig_bytes_max",
     ),
     "exp1_mldsa_distribution.csv": ("run_id", "algorithm", "sample", "sign_time_ms"),
+    "exp1_mldsa_rejections.csv": (
+        "run_id", "algorithm", "sample", "iterations", "expected_iterations",
+    ),
     "exp2_filesize_impact.csv": (
         "run_id", "algorithm", "mode", "operation", "file_label", "file_bytes",
         "iteration", "t_read_ms", "t_hash_ms", "t_crypto_ms", "t_total_ms",

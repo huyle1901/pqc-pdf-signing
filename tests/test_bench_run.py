@@ -16,6 +16,7 @@ TINY = br.Profile(
     exp2_memory_files=("100KB",),
     exp3_inputs=("contract_demo.pdf",),
     algorithms=("ECDSA-P256", "ML-DSA-44", "SLH-DSA-SHA2-128f", "SLH-DSA-SHAKE-128f"),
+    rejection_samples=2,
 )
 
 

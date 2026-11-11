@@ -16,7 +16,7 @@ from pathlib import Path
 
 from pqc_sign.oqs_loader import REPO_ROOT, liboqs_info
 
-_PACKAGES = ("cryptography", "pypdf", "liboqs-python", "fastapi", "matplotlib")
+_PACKAGES = ("cryptography", "pypdf", "liboqs-python", "dilithium-py", "fastapi", "matplotlib")
 
 
 def _run(*cmd: str) -> str:

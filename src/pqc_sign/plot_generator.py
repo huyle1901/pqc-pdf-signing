@@ -79,6 +79,7 @@ FIGURES: dict[str, str] = {
     "fig2_sizes": "exp1_summary.csv",
     "fig3_mldsa_histogram": "exp1_mldsa_distribution.csv",
     "fig3_mldsa_boxplot": "exp1_mldsa_distribution.csv",
+    "fig3_mldsa_rejections": "exp1_mldsa_rejections.csv",
     "fig4_exp2_sign": "exp2_filesize_impact.csv",
     "fig4_exp2_verify": "exp2_filesize_impact.csv",
     "fig4_exp2_memory": "exp2_memory.csv",
@@ -340,6 +341,62 @@ def _fig_mldsa(run_dir: Path, out: Path) -> list[Path]:
     return paths
 
 
+def _fig_rejections(run_dir: Path, out: Path) -> list[Path]:
+    rows = read_csv(run_dir / "exp1_mldsa_rejections.csv")
+    run_id = rows[0]["run_id"]
+    by_alg: dict[str, list[int]] = defaultdict(list)
+    expected: dict[str, float] = {}
+    for r in rows:
+        by_alg[r["algorithm"]].append(int(r["iterations"]))
+        expected[r["algorithm"]] = float(r["expected_iterations"])
+    algs = sorted(by_alg, key=_ORDER.get)
+    cap = 15  # last bar collects every count >= cap
+    fig, axes = plt.subplots(1, len(algs), figsize=(4.4 * len(algs), 4.0), squeeze=False)
+    for ax, alg in zip(axes[0], algs, strict=True):
+        counts = by_alg[alg]
+        n = len(counts)
+        ks = list(range(1, cap + 1))
+        observed = [sum(1 for c in counts if c == k) / n for k in ks[:-1]]
+        observed.append(sum(1 for c in counts if c >= cap) / n)
+        p = 1 / expected[alg]
+        theory = [(1 - p) ** (k - 1) * p for k in ks[:-1]] + [(1 - p) ** (cap - 1)]
+        ax.bar(ks, observed, color=FAMILY_COLORS["ml-dsa"], width=0.75, label="observed")
+        ax.plot(ks, theory, color=INK, marker="o", markersize=3.5, linewidth=1.2, label="theory")
+        mean = statistics.fmean(counts)
+        ax.text(
+            0.97,
+            0.95,
+            f"mean {mean:.2f}\nexpected {expected[alg]:g}",
+            transform=ax.transAxes,
+            ha="right",
+            va="top",
+            fontsize=9,
+            color=INK,
+        )
+        ax.set_title(alg)
+        ax.set_xticks([1, 5, 10, cap], ["1", "5", "10", f"≥{cap}"])
+        ax.set_xlabel("signing-loop iterations")
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.0%}"))
+        ax.grid(axis="x", visible=False)
+    axes[0][0].set_ylabel("share of signatures")
+    handles = [
+        Patch(color=FAMILY_COLORS["ml-dsa"], label="observed"),
+        plt.Line2D(
+            [], [], color=INK, marker="o", markersize=4, label="geometric, p = 1 / expected"
+        ),
+    ]
+    _finish(
+        fig,
+        run_id,
+        "ML-DSA rejection sampling: iterations per signature",
+        f"{len(rows) // max(len(algs), 1)} signatures per parameter set · counted with the "
+        "dilithium-py reference implementation · expected values from FIPS 204 Table 1",
+        handles=handles,
+    )
+    fig.subplots_adjust(wspace=0.25)
+    return _save(fig, out, "fig3_mldsa_rejections")
+
+
 def _cells(rows) -> list[tuple[str, str]]:
     seen = dict.fromkeys((r["algorithm"], r["mode"]) for r in rows)
     return list(seen)
@@ -562,6 +619,7 @@ _DRAWERS: list[tuple[str, Callable[[Path, Path], list[Path]]]] = [
     ("exp1_summary.csv", _fig_times),
     ("exp1_summary.csv", _fig_sizes),
     ("exp1_mldsa_distribution.csv", _fig_mldsa),
+    ("exp1_mldsa_rejections.csv", _fig_rejections),
     ("exp2_filesize_impact.csv", _fig_exp2),
     ("exp2_memory.csv", _fig_memory),
     ("exp2_sha2_vs_shake.csv", _fig_sha2_vs_shake),

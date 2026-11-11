@@ -8,6 +8,7 @@ def test_schema_files_and_key_columns_match_spec():
         "exp1_raw.csv",
         "exp1_summary.csv",
         "exp1_mldsa_distribution.csv",
+        "exp1_mldsa_rejections.csv",
         "exp2_filesize_impact.csv",
         "exp2_memory.csv",
         "exp2_sha2_vs_shake.csv",
