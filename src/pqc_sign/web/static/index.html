@@ -46,6 +46,7 @@
 
         <li class="step" data-step="key">
           <h2>Give Alice a key</h2>
+          <p>The notary CA certifies it, so anyone who trusts the CA can trust Alice.</p>
           <label class="field" for="algorithm">Signature algorithm</label>
           <select id="algorithm"></select>
           <div class="actions">
@@ -71,7 +72,7 @@
 
         <li class="step" data-step="verify">
           <h2>Bob verifies</h2>
-          <p>Bob checks the document on screen and trusts only Alice's public key.</p>
+          <p>Bob checks the document on screen. He trusts the notary CA, not individual keys.</p>
           <div class="actions">
             <button type="button" class="primary" data-action="verify">Verify as Bob</button>
           </div>
@@ -98,9 +99,9 @@
       </ol>
 
       <div class="trust" aria-live="polite">
-        <h2>Bob's trusted keys</h2>
+        <h2>Bob's trust</h2>
         <ul id="trust-list">
-          <li class="empty">None yet. Alice's key appears here once generated.</li>
+          <li class="empty">Loading…</li>
         </ul>
       </div>
     </section>
@@ -144,6 +145,7 @@
         <h3>Last verification</h3>
         <p class="verdict" id="verdict"></p>
         <p class="verdict-detail" id="verdict-detail"></p>
+        <ul class="checklist" id="verify-checks" aria-label="Verification checks"></ul>
         <dl class="facts" id="verify-facts"></dl>
       </section>
 
@@ -161,7 +163,7 @@
     <div class="compare-head">
       <div>
         <h2>Every algorithm on this contract</h2>
-        <p>One live key generation, signature and verification per algorithm on the current document. Single-run timings vary; use the benchmark results for statistics.</p>
+        <p>Key generation, signature and verification for every algorithm on the current document: one warm-up run, then the median of 3 runs. Takes a few seconds; see the benchmark results for full statistics.</p>
       </div>
       <button type="button" class="primary" id="run-compare">Run comparison</button>
     </div>

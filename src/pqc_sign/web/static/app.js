@@ -100,7 +100,16 @@ async function run(stepName, fn) {
       ui.state = await api("GET", "/api/state");
     } catch (_) { /* keep previous state */ }
     setBusy(false);
+    revealCurrentStep();
   }
+}
+
+// On short screens the step list scrolls: keep the next step's button in view.
+function revealCurrentStep() {
+  const step = $(".step.current") || $(".step:not(.done)");
+  if (!step) return;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  step.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
 }
 
 function clearErrors() {
@@ -234,15 +243,19 @@ function renderSteps(st) {
 function renderTrust(st) {
   const list = $("#trust-list");
   list.textContent = "";
-  if (!st || !st.alice) {
-    list.append(el("li", { class: "empty", text: "None yet. Alice's key appears here once generated." }));
-    return;
+  if (!st) return;
+  list.append(
+    el("li", { title: "Bob trusts every key this CA has certified" },
+      el("span", { text: `${st.ca.name} · ${st.ca.algorithm}` }), el("span", { class: "fp", text: st.ca.short }))
+  );
+  if (st.alice) {
+    const label = st.alice.certified_by ? `Alice · certified by the CA` : "Alice · not certified";
+    list.append(el("li", {}, el("span", { text: label }), el("span", { class: "fp", text: st.alice.short })));
   }
-  list.append(el("li", {}, el("span", { text: `Alice · ${st.alice.algorithm}` }), el("span", { class: "fp", text: st.alice.short })));
   if (st.mallory) {
     list.append(
       el("li", { class: "not-trusted", title: "Not in Bob's trust store" },
-        el("span", { text: "Mallory (not trusted)" }), el("span", { class: "fp", text: st.mallory.short }))
+        el("span", { text: "Mallory (no certificate)" }), el("span", { class: "fp", text: st.mallory.short }))
     );
   }
 }
@@ -358,6 +371,7 @@ function renderReport(st) {
     verdict.dataset.status = v.status;
     verdict.textContent = v.label;
     $("#verdict-detail").textContent = v.detail.charAt(0).toUpperCase() + v.detail.slice(1) + ".";
+    renderChecks(v);
     const dl = $("#verify-facts");
     dl.textContent = "";
     fact(dl, "Document", DOC_NAMES[v.document]);
@@ -366,10 +380,8 @@ function renderReport(st) {
       fact(dl, "Digest", v.digest_alg.toUpperCase().replace("SHA", "SHA-"));
       fact(dl, "Signature", fmtBytes(v.signature_bytes));
       fact(dl, "Verify time", fmtMs(v.verify_ms));
-      const trusted = v.trusted_short.includes(v.signer_short);
       fact(dl, "Signer key", el("span", { class: "fp", text: v.signer_short }));
-      fact(dl, "Bob trusts", v.trusted_short.length
-        ? el("span", { class: "fp", text: v.trusted_short.join(", ") }) : "nobody", trusted ? "match" : "mismatch");
+      fact(dl, "Signer", v.signer_name ? `${v.signer_name} (certified)` : "unknown — no valid certificate");
       fact(dl, "Signed at", v.signed_at.replace("T", " ").replace("Z", " UTC"));
     } else {
       fact(dl, "Verify time", fmtMs(v.verify_ms));
@@ -388,6 +400,28 @@ function renderReport(st) {
     fact(dl, "File size", `${fmtBytes(s.original_bytes)} → ${fmtBytes(s.signed_bytes)}`);
     fact(dl, "Growth", `+${fmtBytes(s.added_bytes)} (+${s.bloat_pct.toLocaleString("en-US")}%)`);
     renderSizeCompare(s);
+  }
+}
+
+const CHECKS = [
+  ["content_intact", "Content unchanged", "the signature matches the signed bytes"],
+  ["no_extra_data", "Nothing added after signing", "only the signature data follows the signed bytes"],
+  ["signer_trusted", "Signer trusted", "pinned key or a certificate from a trusted CA"],
+];
+
+function renderChecks(v) {
+  const list = $("#verify-checks");
+  list.textContent = "";
+  for (const [key, label, why] of CHECKS) {
+    const value = v.checks ? v.checks[key] : null;
+    const state = value === true ? "pass" : value === false ? "fail" : "unknown";
+    const mark = value === true ? "✓" : value === false ? "✗" : "?";
+    list.append(
+      el("li", { class: state },
+        el("span", { class: "mark", "aria-hidden": "true", text: mark }),
+        el("span", {}, `${label}${value === null ? " (not checked)" : value ? "" : " — no"}`,
+          el("span", { class: "why", text: why })))
+    );
   }
 }
 

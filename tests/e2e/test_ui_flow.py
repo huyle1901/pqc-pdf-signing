@@ -90,7 +90,7 @@ def test_full_story(server, browser):
 
     page.select_option("#algorithm", "ML-DSA-65")
     _click(page, "Generate Alice's key")
-    assert "Alice" in page.inner_text("#trust-list")
+    assert "certified by the CA" in page.inner_text("#trust-list")
 
     _click(page, "Sign as Alice")
     assert page.get_attribute('[data-doc="signed"]', "aria-selected") == "true"
@@ -99,6 +99,9 @@ def test_full_story(server, browser):
     _click(page, "Verify as Bob")
     assert page.inner_text("#seal-label") == "VALID"
     assert page.get_attribute("#seal", "data-status") == "VALID"
+    assert page.locator("#verify-checks li.pass").count() == 3
+    assert "Alice (certified)" in page.inner_text("#verify-facts")
+    assert "Notary CA" in page.inner_text("#trust-list")
 
     # buttons are disabled while a request is in flight
     page.get_by_role("button", name="Change 1,000,000 to 9,000,000").click()
@@ -108,11 +111,14 @@ def test_full_story(server, browser):
 
     _click(page, "Verify as Bob")
     assert page.inner_text("#seal-label") == "INVALID SIGNATURE"
+    assert page.locator("#verify-checks li.fail").count() == 1
+    assert "Content unchanged" in page.inner_text("#verify-checks li.fail")
 
     _click(page, "Forge and re-sign as Mallory")
     _click(page, "Verify as Bob")
     assert page.inner_text("#seal-label") == "UNTRUSTED SIGNER"
-    assert "not trusted" in page.inner_text("#trust-list")
+    assert "no certificate" in page.inner_text("#trust-list")
+    assert "Signer trusted" in page.inner_text("#verify-checks li.fail")
 
     # switching back to the signed document hides the seal of another document
     page.click('[data-doc="signed"]')

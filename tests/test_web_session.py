@@ -22,17 +22,19 @@ def test_full_story_statuses(session):
 
     v = session.verify("signed")
     assert v["status"] == "VALID" and v["label"] == "VALID"
-    assert v["signer_short"] == v["trusted_short"][0]
+    assert v["signer_name"] == "Alice"  # certified by the notary CA that Bob trusts
+    assert v["checks"] == {"content_intact": True, "no_extra_data": True, "signer_trusted": True}
     assert v["nist_level"] == 3 and v["digest_alg"] == "sha384"
 
     t = session.tamper()
     assert "9,000,000" in t["detail"]
-    assert session.verify("tampered")["status"] == "INVALID_SIGNATURE"
+    v = session.verify("tampered")
+    assert v["status"] == "INVALID_SIGNATURE" and v["checks"]["content_intact"] is False
 
     session.forge()
     v = session.verify("forged")
     assert v["status"] == "UNTRUSTED_SIGNER" and v["label"] == "UNTRUSTED SIGNER"
-    assert v["signer_short"] not in v["trusted_short"]
+    assert v["signer_name"] is None and v["checks"]["signer_trusted"] is False
 
     st = session.state()
     assert set(st["documents"]) == {"original", "signed", "tampered", "forged"}
@@ -190,3 +192,19 @@ def test_concurrent_actions_never_crash(session):
     for t in threads:
         t.join()
     assert errors == []
+
+
+def test_state_exposes_notary_ca_and_alice_certificate(session):
+    st = session.state()
+    assert st["ca"]["algorithm"] == "ML-DSA-87" and st["ca"]["name"] == "Notary CA"
+    session.create_contract()
+    session.keygen("SLH-DSA-SHA2-128f")
+    st = session.state()
+    assert st["alice"]["certified_by"] == st["ca"]["short"]
+    assert st["trusted"] == [st["ca"]["short"]]
+
+
+def test_compare_reports_median_of_several_runs(session):
+    session.create_contract()
+    rows = session.compare()
+    assert all(r["runs"] == 3 for r in rows)

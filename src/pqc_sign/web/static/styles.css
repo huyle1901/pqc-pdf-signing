@@ -346,6 +346,24 @@ select {
 .verdict[data-status="NOT_SIGNED"] { color: var(--unsigned); }
 .verdict-detail { font-size: var(--fs-sm); margin-top: 0.25rem; }
 
+.checklist { list-style: none; padding: 0; margin: 0.9rem 0 0; font-size: var(--fs-sm); }
+.checklist li { display: grid; grid-template-columns: 1.6rem 1fr; align-items: start; padding: 0.3rem 0; }
+.checklist .mark {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.75rem;
+  color: var(--paper);
+  background: var(--unsigned);
+}
+.checklist li.pass .mark { background: var(--valid); }
+.checklist li.fail .mark { background: var(--invalid); }
+.checklist li.fail { font-weight: 650; }
+.checklist .why { display: block; color: var(--muted); font-weight: 400; font-size: 0.8rem; }
+
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 1rem; margin: 0.8rem 0 0; font-size: var(--fs-sm); }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }

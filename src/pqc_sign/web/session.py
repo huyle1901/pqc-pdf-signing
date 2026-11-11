@@ -12,6 +12,7 @@ import functools
 import io
 import re
 import shutil
+import statistics
 import threading
 import time
 from pathlib import Path
@@ -31,10 +32,14 @@ from pqc_sign.pdf_signer import (
     tamper_pdf,
     verify_bytes,
 )
+from pqc_sign.pki import issue_certificate
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 ROLES = ("original", "signed", "tampered", "forged")
 ECDSA_P256_MAX_SIG = 72
+CA_NAME = "Notary CA"
+CA_ALGORITHM = "ML-DSA-87"
+COMPARE_RUNS = 3
 TAMPERED_AMOUNT = "9,000,000"
 
 _PREREQ_MESSAGES = {
@@ -96,6 +101,9 @@ class DemoSession:
         self.workdir.mkdir(parents=True)
         self.source_name: str | None = None
         self.alice: KeyPair | None = None
+        self.alice_cert: bytes | None = None
+        with UnifiedSigner(CA_ALGORITHM) as ca:  # Bob trusts this CA, not individual keys
+            self.ca: KeyPair = ca.generate_keypair()
         self.mallory: KeyPair | None = None
         self.last_verify: dict | None = None
         self.last_sign: dict | None = None
@@ -140,13 +148,17 @@ class DemoSession:
             if self._file(role).exists()
         }
         alice = _key_summary(self.alice)
+        ca = {"name": CA_NAME, **_key_summary(self.ca)}
+        if alice:
+            alice["certified_by"] = ca["short"] if self.alice_cert else None
         return {
             "algorithm": self.alice.algorithm if self.alice else None,
             "source_name": self.source_name,
             "documents": documents,
             "alice": alice,
             "mallory": _key_summary(self.mallory),
-            "trusted": [alice["short"]] if alice else [],
+            "ca": ca,
+            "trusted": [ca["short"]],
             "last_verify": self.last_verify,
             "last_sign": self.last_sign,
             "last_action": self.last_action,
@@ -208,6 +220,11 @@ class DemoSession:
             start = time.perf_counter_ns()
             with UnifiedSigner(algorithm) as s:
                 self.alice = s.generate_keypair()
+            with UnifiedSigner(self.ca.algorithm) as ca:
+                ca.load_keypair(self.ca)
+                self.alice_cert = issue_certificate(
+                    ca, "Alice", self.alice.algorithm, self.alice.public_key
+                )
             elapsed = _ms(start)
             self._done("key")
             self.last_action = {
@@ -232,7 +249,7 @@ class DemoSession:
             with UnifiedSigner(self.alice.algorithm) as s:
                 s.load_keypair(self.alice)
                 start = time.perf_counter_ns()
-                signed = sign_bytes(original, s, encoding=encoding)
+                signed = sign_bytes(original, s, encoding=encoding, certificate=self.alice_cert)
                 elapsed = _ms(start)
             self._file("signed").write_bytes(signed)
             info = _read_info(signed)
@@ -263,15 +280,15 @@ class DemoSession:
         self._require("original")
         if document != "original":
             self._require("key", "signed", document)
-        trusted = [(self.alice.algorithm, self.alice.public_key)] if self.alice else []
+        cas = [(self.ca.algorithm, self.ca.public_key)]
         with self._lock:
             data = self._file(document).read_bytes()
             start = time.perf_counter_ns()
-            r = verify_bytes(data, trusted)
+            r = verify_bytes(data, [], cas)
             elapsed = _ms(start)
             info = r.info
             spec = get_algorithm(info.alg) if info else None
-            alice = _key_summary(self.alice)
+            ca_short = _key_summary(self.ca)["short"]
             result = {
                 "action": "verify",
                 "document": document,
@@ -288,7 +305,9 @@ class DemoSession:
                 "document_bytes": len(data),
                 "verify_ms": elapsed,
                 "signer_short": short_fingerprint(info.key_fingerprint) if info else None,
-                "trusted_short": [alice["short"]] if alice else [],
+                "trusted_short": [ca_short],
+                "signer_name": r.signer_name,
+                "checks": r.checks,
                 "signed_at": info.signed_at if info else None,
             }
             self._done("verify")
@@ -381,12 +400,17 @@ class DemoSession:
 
     @_locked
     def compare(self) -> list[dict]:
-        """One live keygen/sign/verify run per core algorithm on the current contract."""
+        """Live keygen/sign/verify per core algorithm on the current contract.
+
+        One discarded warm-up run, then the median of ``COMPARE_RUNS`` runs, so the first,
+        "cold" call of a library does not distort the table.
+        """
         self._require("original")
         original = self._file("original").read_bytes()
         rows = []
-        with self._lock:
-            for spec in core_algorithms():
+        for spec in core_algorithms():
+            samples = {"keygen": [], "sign": [], "verify": []}
+            for run in range(COMPARE_RUNS + 1):
                 with UnifiedSigner(spec.name) as s:
                     t = time.perf_counter_ns()
                     kp = s.generate_keypair()
@@ -397,21 +421,27 @@ class DemoSession:
                 t = time.perf_counter_ns()
                 r = verify_bytes(signed, [(kp.algorithm, kp.public_key)])
                 verify_ms = _ms(t)
-                added = len(signed) - len(original)
-                rows.append(
-                    {
-                        "algorithm": spec.name,
-                        "family": spec.family,
-                        "nist_level": spec.nist_level,
-                        "pk_bytes": len(kp.public_key),
-                        "sig_bytes": len(r.info.signature),
-                        "original_bytes": len(original),
-                        "signed_bytes": len(signed),
-                        "bloat_pct": round(100 * added / len(original), 2),
-                        "keygen_ms": keygen_ms,
-                        "sign_ms": sign_ms,
-                        "verify_ms": verify_ms,
-                        "status": r.status.value,
-                    }
-                )
+                if run == 0:
+                    continue  # warm-up
+                samples["keygen"].append(keygen_ms)
+                samples["sign"].append(sign_ms)
+                samples["verify"].append(verify_ms)
+            added = len(signed) - len(original)
+            rows.append(
+                {
+                    "algorithm": spec.name,
+                    "family": spec.family,
+                    "nist_level": spec.nist_level,
+                    "pk_bytes": len(kp.public_key),
+                    "sig_bytes": len(r.info.signature),
+                    "original_bytes": len(original),
+                    "signed_bytes": len(signed),
+                    "bloat_pct": round(100 * added / len(original), 2),
+                    "keygen_ms": round(statistics.median(samples["keygen"]), 3),
+                    "sign_ms": round(statistics.median(samples["sign"]), 3),
+                    "verify_ms": round(statistics.median(samples["verify"]), 3),
+                    "runs": COMPARE_RUNS,
+                    "status": r.status.value,
+                }
+            )
         return rows
