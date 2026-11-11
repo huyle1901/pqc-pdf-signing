@@ -82,5 +82,17 @@ run verify contract_signed_slh.pdf --trusted-key alice_slh.pub.json
 echo
 ls -l contract_demo.pdf contract_signed.pdf contract_signed_slh.pdf | awk '{print "  " $5 "\t" $9}'
 
+step "10. PKI: a notary CA (ML-DSA-87) certifies Alice's key"
+run ca-init --alg ML-DSA-87 --out notary_ca
+run ca-issue --ca notary_ca.key.json --subject Alice --pub alice.pub.json --out alice.cert.json
+
+step "11. Alice signs with her certificate; Bob trusts only the CA -> VALID (signer: Alice)"
+run sign contract_demo.pdf --key alice.key.json --cert alice.cert.json --out contract_signed_ca.pdf
+run verify contract_signed_ca.pdf --ca notary_ca.pub.json
+
+step "12. Mallory's forgery has no certificate from the CA -> UNTRUSTED_SIGNER"
+run attack-resign contract_signed_ca.pdf --out contract_forged_ca.pdf
+run verify contract_forged_ca.pdf --ca notary_ca.pub.json
+
 echo
 echo "Demo finished. Files are in ${DEMO_DIR}"

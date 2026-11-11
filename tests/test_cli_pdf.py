@@ -147,3 +147,52 @@ def test_demo_script_refuses_to_wipe_a_foreign_directory(tmp_path):
     )
     assert r.returncode != 0 and "refusing" in r.stderr
     assert (precious / "thesis.docx").exists()
+
+
+def test_cli_ca_flow(tmp_path, capsys):
+    d = tmp_path
+    assert _run(capsys, "fixtures", "--out", d, "--contract-only")[0] == 0
+    code, out = _run(capsys, "ca-init", "--alg", "ML-DSA-87", "--out", d / "ca")
+    assert code == 0 and (d / "ca.pub.json").exists()
+    _run(capsys, "keygen", "--alg", "ML-DSA-65", "--out", d / "alice")
+    code, out = _run(
+        capsys,
+        "ca-issue",
+        "--ca",
+        d / "ca.key.json",
+        "--subject",
+        "Alice",
+        "--pub",
+        d / "alice.pub.json",
+        "--out",
+        d / "alice.cert.json",
+    )
+    assert code == 0 and "Alice" in out.out
+    code, _ = _run(
+        capsys,
+        "sign",
+        d / "contract_demo.pdf",
+        "--key",
+        d / "alice.key.json",
+        "--cert",
+        d / "alice.cert.json",
+        "--out",
+        d / "signed.pdf",
+    )
+    assert code == 0
+    code, out = _run(capsys, "verify", d / "signed.pdf", "--ca", d / "ca.pub.json")
+    assert code == 0 and "VALID" in out.out and "Alice" in out.out
+    assert "[x] content intact" in out.out and "[x] signer trusted" in out.out
+    _run(capsys, "attack-resign", d / "signed.pdf", "--out", d / "forged.pdf")
+    code, out = _run(capsys, "verify", d / "forged.pdf", "--ca", d / "ca.pub.json")
+    assert code == 3 and "[ ] signer trusted" in out.out
+
+
+def test_cli_verify_prints_checklist_for_tamper(tmp_path, capsys):
+    d = tmp_path
+    _run(capsys, "fixtures", "--out", d, "--contract-only")
+    _run(capsys, "keygen", "--alg", "ECDSA-P256", "--out", d / "k")
+    _run(capsys, "sign", d / "contract_demo.pdf", "--key", d / "k.key.json", "--out", d / "s.pdf")
+    _run(capsys, "tamper", d / "s.pdf", "--out", d / "t.pdf")
+    code, out = _run(capsys, "verify", d / "t.pdf", "--trusted-key", d / "k.pub.json")
+    assert code == 2 and "[ ] content intact" in out.out and "[x] signer trusted" in out.out

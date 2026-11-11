@@ -104,14 +104,20 @@ def _cmd_keygen(args: argparse.Namespace) -> int:
 def _cmd_sign(args: argparse.Namespace) -> int:
     from pqc_sign.crypto_wrapper import UnifiedSigner, load_keypair
     from pqc_sign.pdf_signer import sign_pdf
+    from pqc_sign.pki import read_certificate_file
 
     kp = load_keypair(Path(args.key))
+    cert = read_certificate_file(Path(args.cert)) if args.cert else None
     with UnifiedSigner(kp.algorithm) as s:
         s.load_keypair(kp)
-        res = sign_pdf(Path(args.input), Path(args.out), s, encoding=args.encoding)
+        res = sign_pdf(
+            Path(args.input), Path(args.out), s, encoding=args.encoding, certificate=cert
+        )
     added = res.signed_bytes - res.original_bytes
     print(f"signed        {res.output}")
     print(f"algorithm     {kp.algorithm}  (encoding: {args.encoding})")
+    if cert is not None:
+        print(f"certificate   embedded ({args.cert})")
     raw, enc = _human(res.signature_bytes), _human(res.encoded_signature_bytes)
     print(f"signature     {raw} raw, {enc} encoded")
     print(
@@ -125,23 +131,70 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     from pqc_sign.crypto_wrapper import short_fingerprint
     from pqc_sign.pdf_signer import load_trusted_keys, verify_pdf
 
-    if not args.trusted_key and not args.trust_store:
-        raise CliError("verify needs at least one trusted key (--trusted-key or --trust-store)")
+    if not args.trusted_key and not args.trust_store and not args.ca:
+        raise CliError(
+            "verify needs at least one trusted key (--trusted-key, --trust-store or --ca)"
+        )
     trusted = load_trusted_keys(
         [Path(p) for p in args.trusted_key or []],
         Path(args.trust_store) if args.trust_store else None,
     )
+    cas = load_trusted_keys([Path(p) for p in args.ca or []])
     path = Path(args.input)
     if not path.exists():
         raise CliError(f"file not found: {path}")
-    r = verify_pdf(path, trusted)
+    r = verify_pdf(path, trusted, cas)
     print(f"status        {_color(r.status.value)}")
     print(f"detail        {r.detail}")
+    for key, label in _CHECK_LABELS.items():
+        value = r.checks.get(key)
+        mark = "?" if value is None else ("x" if value else " ")
+        print(f"  [{mark}] {label}")
     if r.info:
         print(f"algorithm     {r.info.alg}  (digest {r.info.digest_alg})")
         print(f"signer key    {short_fingerprint(r.info.key_fingerprint)}")
+        if r.signer_name:
+            print(f"signer        {r.signer_name} (certified)")
         print(f"signed at     {r.info.signed_at}")
     return r.status.exit_code
+
+
+_CHECK_LABELS = {
+    "content_intact": "content intact (signature matches the signed bytes)",
+    "no_extra_data": "no data added after signing",
+    "signer_trusted": "signer trusted (pinned key or certificate from a trusted CA)",
+}
+
+
+def _cmd_ca_init(args: argparse.Namespace) -> int:
+    from pqc_sign.crypto_wrapper import UnifiedSigner, fingerprint, save_keypair, short_fingerprint
+
+    with UnifiedSigner(args.alg) as s:
+        kp = s.generate_keypair()
+    pub, key = save_keypair(Path(args.out), kp)
+    fp = short_fingerprint(fingerprint(kp.algorithm, kp.public_key))
+    print(f"CA key        {kp.algorithm} {fp}")
+    print(f"public key    {pub}  (give this to verifiers: --ca {pub.name})")
+    print(f"secret key    {key}  (mode 600 — keep private)")
+    return 0
+
+
+def _cmd_ca_issue(args: argparse.Namespace) -> int:
+    from pqc_sign.crypto_wrapper import UnifiedSigner, load_keypair, load_public_key
+    from pqc_sign.pki import issue_certificate, load_certificate, save_certificate
+
+    ca_kp = load_keypair(Path(args.ca))
+    alg, pk = load_public_key(Path(args.pub))
+    with UnifiedSigner(ca_kp.algorithm) as ca:
+        ca.load_keypair(ca_kp)
+        data = issue_certificate(ca, args.subject, alg, pk, days=args.days)
+    save_certificate(Path(args.out), data)
+    cert = load_certificate(data)
+    print(f"certificate   {args.out}")
+    print(f"subject       {cert.subject}  ({cert.algorithm})")
+    print(f"valid         {cert.not_before} .. {cert.not_after}")
+    print(f"issuer        {cert.issuer_algorithm} {cert.issuer_fingerprint[:16]}")
+    return 0
 
 
 def _cmd_inspect(args: argparse.Namespace) -> int:
@@ -257,13 +310,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--key", required=True, help="secret key file (*.key.json)")
     p.add_argument("--out", required=True)
     p.add_argument("--encoding", choices=("base64", "binary"), default="base64")
+    p.add_argument("--cert", help="certificate to embed (*.cert.json from ca-issue)")
     p.set_defaults(func=_cmd_sign)
 
     p = sub.add_parser("verify", help="verify a signed PDF against trusted keys")
     p.add_argument("input")
     p.add_argument("--trusted-key", action="append", help="trusted *.pub.json (repeatable)")
     p.add_argument("--trust-store", help="directory of trusted *.pub.json files")
+    p.add_argument("--ca", action="append", help="trusted CA public key *.pub.json (repeatable)")
     p.set_defaults(func=_cmd_verify)
+
+    p = sub.add_parser("ca-init", help="create a certificate authority key pair")
+    p.add_argument("--alg", default="ML-DSA-87", choices=names, metavar="ALG")
+    p.add_argument("--out", required=True, help="output prefix, e.g. keys/ca")
+    p.set_defaults(func=_cmd_ca_init)
+
+    p = sub.add_parser("ca-issue", help="issue a certificate for a public key")
+    p.add_argument("--ca", required=True, help="CA secret key (*.key.json)")
+    p.add_argument("--subject", required=True, help="name of the key owner, e.g. Alice")
+    p.add_argument("--pub", required=True, help="public key to certify (*.pub.json)")
+    p.add_argument("--out", required=True, help="certificate file, e.g. alice.cert.json")
+    p.add_argument("--days", type=int, default=365)
+    p.set_defaults(func=_cmd_ca_issue)
 
     p = sub.add_parser("inspect", help="show the embedded signature information")
     p.add_argument("input")
