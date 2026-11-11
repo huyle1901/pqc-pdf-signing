@@ -395,7 +395,12 @@ def _trust(
     if info.key_fingerprint in {fingerprint(alg, pk) for alg, pk in trusted}:
         return True, None, "signer's key is pinned as trusted"
     if info.certificate is None:
-        return False, None, "signature is mathematically valid, but the signer's key is not trusted"
+        return (
+            False,
+            None,
+            "signature is mathematically valid, but the signer's key is neither pinned nor "
+            "certified by a trusted CA",
+        )
     try:
         cert = load_certificate(info.certificate)
     except ValueError as e:

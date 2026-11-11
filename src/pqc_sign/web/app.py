@@ -73,7 +73,11 @@ def create_app(workdir: Path | None = None) -> FastAPI:
             if declared.isdigit() and int(declared) > session_mod.MAX_UPLOAD_BYTES + 64 * 1024:
                 limit = session_mod.MAX_UPLOAD_BYTES // (1024 * 1024)
                 return JSONResponse({"error": f"file too large: limit is {limit} MB"}, 413)
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/static/"):
+            # always revalidate: after an update the browser must not run a stale app.js
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.exception_handler(PyPdfError)
     async def _pdf(_: Request, exc: PyPdfError) -> JSONResponse:

@@ -267,6 +267,7 @@ class DemoSession:
                 "signed_bytes": len(signed),
                 "added_bytes": added,
                 "bloat_pct": round(100 * added / len(original), 2),
+                "certificate_bytes": len(self.alice_cert) if self.alice_cert else 0,
             }
             self.last_sign = self.last_action
             return self.last_action

@@ -164,3 +164,10 @@ def test_declared_oversize_body_rejected_early(client, monkeypatch):
 def test_algorithm_picker_offers_all_16(client):
     index = client.get("/static/app.js").text
     assert "if (!a.core) continue;" not in index
+
+
+def test_static_assets_are_revalidated_so_updates_show_immediately(client):
+    for path in ("/static/app.js", "/static/styles.css", "/"):
+        r = client.get(path)
+        assert r.status_code == 200
+        assert r.headers["cache-control"] in ("no-cache", "no-store"), path

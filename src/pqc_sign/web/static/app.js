@@ -399,6 +399,7 @@ function renderReport(st) {
     fact(dl, "Public key", fmtBytes(s.public_key_bytes));
     fact(dl, "File size", `${fmtBytes(s.original_bytes)} → ${fmtBytes(s.signed_bytes)}`);
     fact(dl, "Growth", `+${fmtBytes(s.added_bytes)} (+${s.bloat_pct.toLocaleString("en-US")}%)`);
+    if (s.certificate_bytes) fact(dl, "Incl. certificate", fmtBytes(s.certificate_bytes));
     renderSizeCompare(s);
   }
 }

@@ -19,6 +19,7 @@ def test_full_story_statuses(session):
     assert signed["signature_bytes"] == 3309
     assert signed["added_bytes"] == signed["signed_bytes"] - signed["original_bytes"]
     assert signed["sign_ms"] > 0
+    assert signed["certificate_bytes"] > 4627  # holds the CA's ML-DSA-87 signature
 
     v = session.verify("signed")
     assert v["status"] == "VALID" and v["label"] == "VALID"
