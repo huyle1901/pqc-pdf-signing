@@ -139,10 +139,21 @@ def test_buttons_disabled_while_busy(server, browser):
     page = browser.new_page()
     page.goto(server)
     page.wait_for_load_state("networkidle")
-    page.route("**/api/contract", lambda route: (time.sleep(0.6), route.continue_()))
+    # Delay every API call inside the page (never block Playwright itself), then read the
+    # busy state in the same tick as the click, so the check cannot race the response.
+    page.evaluate(
+        """() => {
+            const original = window.fetch;
+            window.fetch = (...args) =>
+                new Promise((resolve) => setTimeout(() => resolve(original(...args)), 800));
+        }"""
+    )
     page.get_by_role("button", name="Create sample contract").click()
-    page.wait_for_function("document.body.getAttribute('aria-busy') === 'true'")
-    assert page.get_by_role("button", name="Create sample contract").is_disabled()
+    busy, disabled = page.evaluate(
+        """() => [document.body.getAttribute('aria-busy'),
+                  document.querySelector('[data-action=contract]').disabled]"""
+    )
+    assert busy == "true" and disabled is True
     _idle(page)
     assert page.get_by_role("button", name="Create sample contract").is_enabled()
     page.close()
