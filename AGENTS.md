@@ -89,14 +89,19 @@ oqs_loader.py: the only way any module obtains liboqs
   fingerprint and time; `sign_bytes` self-checks the signature (catches mismatched key pairs).
   Verification order: NOT_SIGNED → INVALID_SIGNATURE → MODIFIED_AFTER_SIGNING →
   UNTRUSTED_SIGNER → VALID. Encrypted PDFs are refused.
+- **Trust (`pki.py`)**: a mini CA — certificates are canonical JSON signed by the CA key and
+  embedded in the PDF (`/PQC_Certificate`, its SHA-256 bound into the payload). `verify_bytes`
+  returns `checks` (content_intact, no_extra_data, signer_trusted) and `signer_name`.
+- **Experiment 1C (`rejection.py`)** counts ML-DSA signing-loop iterations by wrapping
+  `dilithium-py`'s `_expand_mask_vector` (one call per iteration); counts only, never timings.
 - **Web UI (`web/`)**: `session.py` holds all demo logic and returns JSON-ready dicts (testable
   without HTTP); `app.py` is a thin FastAPI layer; `static/` is vanilla JS/CSS with vendored
   fonts and no external requests (a test enforces this). Design tokens are in
   `styles.css` `:root`.
 
-Planned modules (see spec): `benchmark_runner.py` + `envinfo.py`
-(3 experiments, `env.json`), `plot_generator.py`. `fixtures.py` already generates the demo contract
-and the synthetic 100 KB / 5 MB / 50 MB PDFs (deterministic per seed).
+`fixtures.py` generates the demo contract and the synthetic 100 KB / 5 MB / 50 MB PDFs
+(deterministic per seed). CI: `.github/workflows/tests.yml` (lint, pytest incl. Playwright,
+quick benchmark).
 
 ## Project rules
 

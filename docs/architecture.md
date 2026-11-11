@@ -115,6 +115,18 @@ re-sign the whole file (`pqc-pdf attack-resign`); the result is mathematically v
 embedded key. Only a key the verifier already trusts — a pinned key or, in production, a
 certificate chain (PKI) — exposes the forgery (`UNTRUSTED_SIGNER`).
 
+### Trust: pinned keys or a certificate authority
+
+The verifier answers three independent questions and shows them as a checklist:
+**content unchanged** (the signature matches the signed bytes), **nothing added after signing**
+(only the canonical update follows them) and **signer trusted**. A signer is trusted when its
+key is pinned (`--trusted-key`) or when the PDF embeds a certificate, issued by a CA the
+verifier trusts (`--ca`), that names this exact key (`pqc_sign/pki.py`). The certificate is
+canonical JSON signed by the CA (ML-DSA-87 by default), checked for validity at the signing
+time, and its SHA-256 is bound into the signed payload so it cannot be swapped. The web demo
+uses this model: Bob trusts only the notary CA; Mallory's re-signed forgery carries no
+certificate and is reported as `UNTRUSTED_SIGNER`.
+
 ## 3.1.3 Verification statuses
 
 | Status | Exit code | Meaning |
@@ -153,7 +165,9 @@ Implementation notes that affect interpretation (state them in the report):
 - liboqs-python copies the message into a C buffer, so `pure` / HashSLH-DSA modes briefly hold
   two copies of a document (≈ 2× file size of peak memory) and the copy time is part of the
   library-call time.
-- Limitations: the new document-information dictionary replaces the original one, so viewers no
-  longer show the original title/author; encrypted PDFs are refused.
+- The original document information (title, author, dates…) is copied into the new
+  dictionary, so viewers still show it; encrypted PDFs are refused.
+- Experiment 1C counts ML-DSA rejection-sampling iterations with the pure-Python reference
+  implementation `dilithium-py` (counts only — all timings come from liboqs).
 - ML-DSA signing in liboqs is hedged (fresh randomness per call), so signing time varies from
   call to call with the number of rejection-sampling iterations.

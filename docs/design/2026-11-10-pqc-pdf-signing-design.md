@@ -261,11 +261,11 @@ tested end-to-end with Playwright.
 - Chapter 3.1 material (architecture diagram, sign/verify flow) — **[Builder's call]** Markdown + Mermaid.
 - Demo rehearsal: `scripts/demo.sh` runs fully offline, with a reset command.
 
-### S6 — Extensions (only if time allows, in this order)
-1. Rejection-loop counting with `dilithium-py` (Experiment 1C).
-2. Mini-CA: a CA signs the signer's public key; verification uses the CA key instead of pinning each key.
-3. GitHub Actions running `pytest` + `bench --quick` on Ubuntu.
-4. Cross-check Python numbers against liboqs's `speed_sig` (C) to quantify binding overhead.
+### S6 — Extensions (only if time allows, in this order) — **all four implemented on 2026-11-11**
+1. Rejection-loop counting with `dilithium-py` (Experiment 1C) — `exp1_mldsa_rejections.csv`, figure `fig3_mldsa_rejections`.
+2. Mini-CA: a CA signs the signer's public key; verification uses the CA key instead of pinning each key — `pqc_sign/pki.py`, `ca-init` / `ca-issue` / `sign --cert` / `verify --ca`, used by the web demo.
+3. GitHub Actions running `pytest` + `bench --quick` on Ubuntu — `.github/workflows/tests.yml`.
+4. Cross-check Python numbers against liboqs's `speed_sig` (C) to quantify binding overhead — not done (optional).
 
 ## 7. Benchmark algorithm matrix
 

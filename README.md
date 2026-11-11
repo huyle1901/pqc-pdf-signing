@@ -30,9 +30,11 @@ uv run pytest -q
 uv run pqc-pdf ui            # opens http://127.0.0.1:8765/ — fully offline
 ```
 
-Six steps: create (or upload) a contract → generate Alice's key (any of the 15 algorithms) →
-sign → Bob verifies (`VALID`) → Mallory changes 1,000,000 to 9,000,000 (`INVALID SIGNATURE`,
-the changed amount is highlighted) → Mallory re-signs with her own key (`UNTRUSTED SIGNER`).
+Six steps: create (or upload) a contract → generate Alice's key (any of the 16 algorithms;
+a notary CA certifies it) → sign → Bob, who trusts only the CA, verifies (`VALID`, signer
+"Alice") → Mallory changes 1,000,000 to 9,000,000 (`INVALID SIGNATURE`, the changed amount is
+highlighted) → Mallory re-signs with her own key (`UNTRUSTED SIGNER`: no certificate). Every
+verification shows a three-line checklist: content unchanged, nothing added, signer trusted.
 The *Compare algorithms* view signs the same contract with every algorithm and shows signature
 size, file growth and timings. *Page text* shows the extracted text with changes highlighted;
 *PDF file* shows the real PDF in the browser's viewer.
@@ -54,6 +56,12 @@ uv run pqc-pdf verify signed.pdf --trusted-key keys/alice.pub.json
 uv run pqc-pdf inspect signed.pdf
 uv run pqc-pdf tamper signed.pdf --out tampered.pdf
 uv run pqc-pdf attack-resign signed.pdf --out forged.pdf
+
+# certificate authority: trust a CA instead of pinning every key
+uv run pqc-pdf ca-init --alg ML-DSA-87 --out keys/ca
+uv run pqc-pdf ca-issue --ca keys/ca.key.json --subject Alice --pub keys/alice.pub.json --out keys/alice.cert.json
+uv run pqc-pdf sign data/contract_demo.pdf --key keys/alice.key.json --cert keys/alice.cert.json --out signed.pdf
+uv run pqc-pdf verify signed.pdf --ca keys/ca.pub.json
 uv run pqc-pdf sample-csv --out results/sample              # FAKE sample CSVs (layout only)
 ```
 
@@ -75,7 +83,7 @@ Each run writes `results/<YYYYMMDD-HHMMSS>-<machine>/` with seven CSVs (see
 
 | Experiment | What it measures | CSV |
 |---|---|---|
-| 1 | Key generation / signing / verification time and key & signature sizes for 15 algorithms; ML-DSA signing-time distribution (5,000 samples each) | `exp1_*.csv` |
+| 1 | Key generation / signing / verification time and key & signature sizes for 15 algorithms; ML-DSA signing-time distribution (5,000 samples each); ML-DSA rejection-sampling iterations per signature vs FIPS 204 (2,000 each) | `exp1_*.csv` |
 | 2 | 100 KB / 5 MB / 50 MB documents: pure vs application pre-hash vs HashSLH-DSA, peak memory; SLH-DSA SHA-2 vs SHAKE | `exp2_*.csv` |
 | 3 | PDF size increase after signing, Base64 vs binary signature storage | `exp3_pdf_bloat.csv` |
 
@@ -90,6 +98,9 @@ docker run --rm pqc-pdf-signing bench --profile quick --out /tmp/results
 docker run --rm -p 8765:8765 pqc-pdf-signing ui --host 0.0.0.0 --no-open   # http://127.0.0.1:8765/
 docker run --rm --entrypoint bash pqc-pdf-signing scripts/demo.sh --auto
 ```
+
+Continuous integration (GitHub Actions) runs lint, the full test suite and a quick benchmark on
+every push to `main`.
 
 ## Tests
 
