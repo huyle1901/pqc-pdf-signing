@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.162.2",
     "uvicorn>=0.54.0",
     "python-multipart>=0.0.33",
+    "dilithium-py>=1.5.1",
 ]
 
 [project.scripts]

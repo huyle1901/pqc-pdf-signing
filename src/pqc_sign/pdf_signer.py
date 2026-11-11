@@ -23,7 +23,7 @@ import json
 import logging
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -32,6 +32,7 @@ from pypdf import PdfReader
 
 from pqc_sign.algorithms import get_algorithm
 from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner, fingerprint, load_public_key
+from pqc_sign.pki import load_certificate, verify_certificate
 
 PAYLOAD_VERSION = "PQC-PDF-SIG-v1"
 ENCODINGS = ("base64", "binary")
@@ -71,6 +72,7 @@ class SignatureInfo:
     public_key: bytes
     signature: bytes
     encoding: str
+    certificate: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,14 @@ class VerifyResult:
     status: Status
     info: SignatureInfo | None
     detail: str
+    # The three independent questions behind the status (None = could not be determined):
+    # content_intact (signature matches the signed bytes), no_extra_data (nothing but the
+    # canonical update after them), signer_trusted (pinned key or valid CA certificate).
+    checks: dict = field(default_factory=lambda: dict(_UNKNOWN_CHECKS))
+    signer_name: str | None = None
+
+
+_UNKNOWN_CHECKS = {"content_intact": None, "no_extra_data": None, "signer_trusted": None}
 
 
 class _Malformed(ValueError):
@@ -102,7 +112,13 @@ def _now() -> str:
 
 
 def build_payload(
-    alg: str, digest_alg: str, signed_length: int, digest: str, key_fp: str, signed_at: str
+    alg: str,
+    digest_alg: str,
+    signed_length: int,
+    digest: str,
+    key_fp: str,
+    signed_at: str,
+    certificate_sha256: str | None = None,
 ) -> bytes:
     doc = {
         "v": PAYLOAD_VERSION,
@@ -113,6 +129,8 @@ def build_payload(
         "key_fingerprint": key_fp,
         "signed_at": signed_at,
     }
+    if certificate_sha256 is not None:  # binds the embedded certificate to the signature
+        doc["certificate_sha256"] = certificate_sha256
     return json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
 
 
@@ -140,6 +158,35 @@ class _Original:
         if marker < 0:
             raise ValueError("not a PDF: no startxref")
         self.prev = int(original[marker + len(b"startxref") :].split()[0])
+        self.info_entries = _copied_info_entries(trailer.get("/Info"))
+
+
+_NAME = re.compile(r"^/[A-Za-z0-9_.-]{1,64}$")
+
+
+def _copied_info_entries(info_ref) -> list[bytes]:
+    """Text entries of the previous /Info (title, author, dates...), minus older /PQC_* fields.
+
+    Encoded as UTF-16BE hex strings so any language round-trips; sorted, so the output is
+    deterministic and the verifier rebuilds exactly the same bytes.
+    """
+    if info_ref is None:
+        return []
+    try:
+        info = info_ref.get_object()
+        items = sorted(info.items())
+    except Exception:  # noqa: BLE001 — an unreadable old /Info is simply not copied
+        return []
+    out = []
+    for key, value in items:
+        key = str(key)
+        if key.startswith("/PQC_") or not _NAME.match(key):
+            continue
+        value = value.get_object() if hasattr(value, "get_object") else value
+        if isinstance(value, str):
+            hexed = (b"\xfe\xff" + value.encode("utf-16-be")).hex().upper()
+            out.append(key.encode("ascii") + b" <" + hexed.encode("ascii") + b">")
+    return out
 
 
 def _id_bytes(value) -> bytes:
@@ -166,7 +213,7 @@ def _canonical_update(original: bytes, info: SignatureInfo) -> bytes:
     orig = _Original(original)
     info_num = orig.size
     stream_num = info_num + 1
-    entries = [
+    entries = orig.info_entries + [
         b"/PQC_Version " + _literal(PAYLOAD_VERSION),
         b"/PQC_Alg " + _literal(info.alg),
         b"/PQC_DigestAlg " + _literal(info.digest_alg),
@@ -175,6 +222,8 @@ def _canonical_update(original: bytes, info: SignatureInfo) -> bytes:
         b"/PQC_KeyFingerprint " + _literal(info.key_fingerprint),
         b"/PQC_PublicKey " + _literal(base64.b64encode(info.public_key).decode("ascii")),
     ]
+    if info.certificate is not None:
+        entries.append(b"/PQC_Certificate " + _literal(base64.b64encode(info.certificate).decode()))
     if info.encoding == "base64":
         entries.append(b"/PQC_Signature " + _literal(base64.b64encode(info.signature).decode()))
     else:
@@ -204,8 +253,13 @@ def sign_bytes(
     signer: UnifiedSigner,
     encoding: str = "base64",
     signed_at: str | None = None,
+    certificate: bytes | None = None,
 ) -> bytes:
-    """Return ``original`` followed by the canonical incremental update carrying the signature."""
+    """Return ``original`` followed by the canonical incremental update carrying the signature.
+
+    ``certificate`` (from :func:`pqc_sign.pki.issue_certificate`) is embedded and bound into the
+    signed payload, so verifiers that trust the issuing CA trust this signer.
+    """
     if encoding not in ENCODINGS:
         raise ValueError(f"encoding must be one of {ENCODINGS}")
     kp = signer.keypair
@@ -214,6 +268,12 @@ def sign_bytes(
     spec = signer.spec
     signed_at = signed_at or _now()
     key_fp = fingerprint(kp.algorithm, kp.public_key)
+    cert_digest = None
+    if certificate is not None:
+        cert = load_certificate(certificate)
+        if cert.algorithm != spec.name or cert.key_fingerprint != key_fp:
+            raise ValueError("the certificate was issued for a different key than the signer's")
+        cert_digest = hashlib.sha256(certificate).hexdigest()
     payload = build_payload(
         spec.name,
         spec.digest_alg,
@@ -221,6 +281,7 @@ def sign_bytes(
         _digest(original, spec.digest_alg),
         key_fp,
         signed_at,
+        cert_digest,
     )
     signature = signer.sign(payload)
     if not signer.verify(payload, signature, kp.public_key):
@@ -234,6 +295,7 @@ def sign_bytes(
         public_key=kp.public_key,
         signature=signature,
         encoding=encoding,
+        certificate=certificate,
     )
     return original + _canonical_update(original, info)
 
@@ -244,13 +306,17 @@ def sign_pdf(
     signer: UnifiedSigner,
     encoding: str = "base64",
     signed_at: str | None = None,
+    certificate: bytes | None = None,
 ) -> SignResult:
     original = Path(src).read_bytes()
-    signed = sign_bytes(original, signer, encoding=encoding, signed_at=signed_at)
+    signed = sign_bytes(
+        original, signer, encoding=encoding, signed_at=signed_at, certificate=certificate
+    )
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
     Path(dst).write_bytes(signed)
     info = _read_info(signed)
-    assert info is not None
+    if info is None:
+        raise RuntimeError("internal error: the signature was not found after signing")
     encoded = len(base64.b64encode(info.signature)) if encoding == "base64" else len(info.signature)
     return SignResult(
         output=Path(dst),
@@ -296,6 +362,11 @@ def _read_info(data: bytes) -> SignatureInfo | None:
             public_key=base64.b64decode(str(info["/PQC_PublicKey"]), validate=True),
             signature=signature,
             encoding=encoding,
+            certificate=(
+                base64.b64decode(str(info["/PQC_Certificate"]), validate=True)
+                if "/PQC_Certificate" in info
+                else None
+            ),
         )
     except (KeyError, ValueError, TypeError, AttributeError, binascii.Error) as e:
         raise _Malformed(f"malformed signature fields: {e}") from e
@@ -317,18 +388,46 @@ def _modified_after(data: bytes, info: SignatureInfo) -> bool:
     return data[info.signed_length :] != expected
 
 
-def verify_bytes(data: bytes, trusted: Iterable[tuple[str, bytes]]) -> VerifyResult:
+def _trust(
+    info: SignatureInfo, trusted: list[tuple[str, bytes]], cas: list[tuple[str, bytes]]
+) -> tuple[bool, str | None, str]:
+    """(trusted?, certified subject name, explanation)."""
+    if info.key_fingerprint in {fingerprint(alg, pk) for alg, pk in trusted}:
+        return True, None, "signer's key is pinned as trusted"
+    if info.certificate is None:
+        return False, None, "signature is mathematically valid, but the signer's key is not trusted"
+    try:
+        cert = load_certificate(info.certificate)
+    except ValueError as e:
+        return False, None, f"the embedded certificate is unusable: {e}"
+    if cert.key_fingerprint != info.key_fingerprint or cert.algorithm != info.alg:
+        return False, None, "the embedded certificate belongs to a different key"
+    ok, reason = verify_certificate(cert, cas, at=info.signed_at)
+    if not ok:
+        return False, None, f"signature is mathematically valid, but {reason}"
+    return True, cert.subject, f"signer '{cert.subject}' {reason}"
+
+
+def verify_bytes(
+    data: bytes,
+    trusted: Iterable[tuple[str, bytes]],
+    cas: Iterable[tuple[str, bytes]] = (),
+) -> VerifyResult:
+    """Verify a signed PDF against pinned keys and/or trusted CA keys."""
+    trusted, cas = list(trusted), list(cas)
     try:
         info = _read_info(data)
     except _Malformed as e:
-        return VerifyResult(Status.INVALID_SIGNATURE, None, str(e))
+        checks = {**_UNKNOWN_CHECKS, "content_intact": False}
+        return VerifyResult(Status.INVALID_SIGNATURE, None, str(e), checks)
     except Exception as e:  # noqa: BLE001 — any parse failure means "not a usable PDF"
         return VerifyResult(Status.NOT_SIGNED, None, f"not a readable PDF: {e}")
     if info is None:
         return VerifyResult(Status.NOT_SIGNED, None, "no PQC signature found in the PDF")
 
     def invalid(detail: str) -> VerifyResult:
-        return VerifyResult(Status.INVALID_SIGNATURE, info, detail)
+        checks = {**_UNKNOWN_CHECKS, "content_intact": False}
+        return VerifyResult(Status.INVALID_SIGNATURE, info, detail, checks)
 
     try:
         spec = get_algorithm(info.alg)
@@ -348,29 +447,36 @@ def verify_bytes(data: bytes, trusted: Iterable[tuple[str, bytes]]) -> VerifyRes
         _digest(data[: info.signed_length], info.digest_alg),
         info.key_fingerprint,
         info.signed_at,
+        hashlib.sha256(info.certificate).hexdigest() if info.certificate is not None else None,
     )
     with UnifiedSigner(info.alg) as verifier:
-        ok = verifier.verify(payload, info.signature, info.public_key)
-    if not ok:
-        return invalid("signature does not match the document content")
-    if _modified_after(data, info):
+        content_ok = verifier.verify(payload, info.signature, info.public_key)
+    no_extra = not _modified_after(data, info)
+    trusted_ok, subject, trust_detail = _trust(info, trusted, cas)
+    checks = {"content_intact": content_ok, "no_extra_data": no_extra, "signer_trusted": trusted_ok}
+    name = subject if trusted_ok else None
+
+    if not content_ok:
+        return VerifyResult(
+            Status.INVALID_SIGNATURE, info, "signature does not match the document content", checks
+        )
+    if not no_extra:
         return VerifyResult(
             Status.MODIFIED_AFTER_SIGNING,
             info,
             "the file was changed after signing (extra or altered data after the signed bytes)",
+            checks,
+            name,
         )
-    trusted_fps = {fingerprint(alg, pk) for alg, pk in trusted}
-    if info.key_fingerprint not in trusted_fps:
-        return VerifyResult(
-            Status.UNTRUSTED_SIGNER,
-            info,
-            "signature is mathematically valid, but the signer's key is not trusted",
-        )
-    return VerifyResult(Status.VALID, info, "signature valid and signer trusted")
+    if not trusted_ok:
+        return VerifyResult(Status.UNTRUSTED_SIGNER, info, trust_detail, checks)
+    return VerifyResult(Status.VALID, info, f"signature valid; {trust_detail}", checks, name)
 
 
-def verify_pdf(path: Path, trusted: Iterable[tuple[str, bytes]]) -> VerifyResult:
-    return verify_bytes(Path(path).read_bytes(), trusted)
+def verify_pdf(
+    path: Path, trusted: Iterable[tuple[str, bytes]], cas: Iterable[tuple[str, bytes]] = ()
+) -> VerifyResult:
+    return verify_bytes(Path(path).read_bytes(), trusted, cas)
 
 
 def load_trusted_keys(
