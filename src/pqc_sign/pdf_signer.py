@@ -154,9 +154,7 @@ class _Original:
         self.root = f"{root.idnum} {root.generation} R"
         ids = trailer.get("/ID")
         self.ids = [_id_bytes(x) for x in ids] if ids else []
-        marker = original.rfind(b"startxref")
-        if marker < 0:  # pragma: no cover — PdfReader above already rejects files without one
-            raise ValueError("not a PDF: no startxref")
+        marker = original.rfind(b"startxref")  # PdfReader above guarantees the marker exists
         self.prev = int(original[marker + len(b"startxref") :].split()[0])
         self.info_entries = _copied_info_entries(trailer.get("/Info"))
 

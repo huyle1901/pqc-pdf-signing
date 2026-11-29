@@ -151,9 +151,20 @@ def test_create_rejects_unknown_kind():
 )
 def test_create_returns_backend_for_every_kind(name):
     from pqc_sign.backends import create
+    from pqc_sign.backends.classical import ClassicalBackend
+    from pqc_sign.backends.composite import CompositeBackend
+    from pqc_sign.backends.hybrid import HybridBackend
 
+    expected = {
+        "classical": ClassicalBackend,
+        "liboqs": OqsBackend,
+        "hybrid": HybridBackend,
+        "composite": CompositeBackend,
+    }
     spec = get_algorithm(name)
-    assert create(spec).spec == spec
+    backend = create(spec)
+    assert type(backend) is expected[spec.kind]
+    assert backend.spec == spec
 
 
 def _classical_keys(name):

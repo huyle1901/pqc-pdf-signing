@@ -363,16 +363,26 @@ def test_exp2_sign_branch_checks_its_own_signature(monkeypatch, files):
 
 
 def test_exp2_verify_branch_reports_failed_verification(monkeypatch, files):
+    monkeypatch.setattr(br, "EXP2_CELLS", (("ML-DSA-65", "pure"),))
     real = br._Exp2Cell.verify
     calls = {"n": 0}
-    before_verify_op = min(TINY.warmup, 2) + TINY.exp2_iterations  # warm-up + sign-op checks
 
-    def flaky(self, sig):
+    def counting(self, sig):
+        calls["n"] += 1
+        return real(self, sig)
+
+    monkeypatch.setattr(br._Exp2Cell, "verify", counting)
+    br.exp2_timing(TINY, "r", files)  # dry run: how many verifications does one cell make?
+    total = calls["n"]
+    calls["n"] = 0
+
+    def fail_last(self, sig):
         calls["n"] += 1
         t_hash, t_crypto, ok = real(self, sig)
-        return t_hash, t_crypto, ok and calls["n"] <= before_verify_op
+        return t_hash, t_crypto, ok and calls["n"] < total
 
-    monkeypatch.setattr(br._Exp2Cell, "verify", flaky)
+    # the very last verification of a cell belongs to the verify operation
+    monkeypatch.setattr(br._Exp2Cell, "verify", fail_last)
     with pytest.raises(RuntimeError, match="ML-DSA-65/pure: verification failed"):
         br.exp2_timing(TINY, "r", files)
 

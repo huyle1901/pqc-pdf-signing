@@ -183,7 +183,9 @@ def test_git_without_repository(monkeypatch):
 
 def test_git_dirty_flag(monkeypatch):
     out = {"rev-parse": "abc123", "status": " M file.py"}
-    monkeypatch.setattr(envinfo, "_run", lambda *cmd: out[cmd[3]])
+    monkeypatch.setattr(
+        envinfo, "_run", lambda *cmd: out["rev-parse" if "rev-parse" in cmd else "status"]
+    )
     assert envinfo._git() == {"commit": "abc123", "dirty": True}
 
 

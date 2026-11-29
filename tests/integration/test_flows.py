@@ -1,6 +1,8 @@
 """Cross-module flows: CLI, PDF signing, PKI, benchmark runner, plots and the HTTP API together."""
 
+import base64
 import dataclasses
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +21,11 @@ def _run(capsys, *argv):
     out = capsys.readouterr()
     assert "Traceback" not in out.out + out.err
     return code, out
+
+
+def load_keypair_secret(client) -> bytes:
+    """The session's Alice secret key bytes (read from the in-process session, not via HTTP)."""
+    return client.app.state.session.alice.secret_key
 
 
 def test_cli_sign_verify_tamper_forge(tmp_path, capsys):
@@ -107,7 +114,10 @@ def test_cli_ca_issue_sign_verify_with_and_without_ca(tmp_path, capsys):
     _run(capsys, "ca-init", "--alg", "ML-DSA-44", "--out", d / "other")
     code, out = _run(capsys, "verify", d / "s.pdf", "--ca", d / "other.pub.json")
     assert code == Status.UNTRUSTED_SIGNER.exit_code and "UNTRUSTED_SIGNER" in out.out
-    assert "Alice" not in out.out.split("status", 1)[1].split("\n", 1)[0]
+    assert re.search(r"^status\s+UNTRUSTED_SIGNER$", out.out, re.MULTILINE)
+    assert not re.search(
+        r"^signer\s.*\(certified\)$", out.out, re.MULTILINE
+    )  # no certified name was shown
 
 
 def test_bench_to_csv_to_plots(tmp_path, capsys, monkeypatch):
@@ -172,14 +182,19 @@ def test_http_story_leaves_files_and_consistent_checklists(tmp_path):
 
     # the HTTP-served bytes are exactly the files on disk
     assert client.get("/files/signed.pdf").content == signed.read_bytes()
-    assert "secret" not in str(client.get("/api/state").json()).lower()
+    # no API response may carry the secret key (raw or base64)
+    secret = load_keypair_secret(client)
+    assert secret
+    for resp in (client.get("/api/state"), client.post("/api/verify", json={"document": "signed"})):
+        body = resp.content
+        assert secret not in body and base64.b64encode(secret) not in body
     # outside the session nobody trusts Alice's key: the file-level verifier says so
     result = verify_pdf(signed, [])
     assert result.status is Status.UNTRUSTED_SIGNER
 
 
 @pytest.mark.parametrize("document", ["signed", "tampered", "forged"])
-def test_http_documents_are_verifiable_after_reset_only_when_rebuilt(tmp_path, document):
+def test_http_documents_are_gone_after_reset(tmp_path, document):
     client = TestClient(create_app(tmp_path / "ws"))
     client.post("/api/contract")
     client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
