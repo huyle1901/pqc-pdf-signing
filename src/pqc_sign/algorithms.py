@@ -23,6 +23,16 @@ class AlgorithmSpec:
     core: bool = True
 
     @property
+    def kind(self) -> Literal["classical", "liboqs", "hybrid", "composite"]:
+        if self.backend_id.startswith("composite:"):
+            return "composite"
+        if self.family == "classical":
+            return "classical"
+        if self.family == "hybrid":
+            return "hybrid"
+        return "liboqs"
+
+    @property
     def is_liboqs(self) -> bool:
         return self.family in ("ml-dsa", "slh-dsa")
 
