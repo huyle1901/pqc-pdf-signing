@@ -108,6 +108,14 @@ def test_ecdsa_der_signature_length_varies_up_to_72():
     assert max(lengths) <= 72 and min(lengths) >= 64 and len(lengths) >= 2
 
 
+@pytest.mark.parametrize(("name", "bound"), [("ECDSA-P256", 72), ("ECDSA-P384", 104)])
+def test_ecdsa_nominal_signature_size_is_the_der_upper_bound(name, bound):
+    # The reported size must not depend on one random signature (DER length varies).
+    with UnifiedSigner(name) as s:
+        reported = {s.sizes()["sig_bytes"] for _ in range(20)}
+    assert reported == {bound}
+
+
 def test_unknown_algorithm():
     with pytest.raises(KeyError):
         UnifiedSigner("DSA-1024")
@@ -228,3 +236,14 @@ def test_generate_native_loads_a_usable_key_without_serialising(name):
 def test_signer_name_is_the_registry_name():
     with UnifiedSigner("ML-DSA-44") as s:
         assert s.name == "ML-DSA-44"
+
+
+@pytest.mark.parametrize("name", ["Hybrid-ECDSA-P256+ML-DSA-44", "Composite-ML-DSA-65-ECDSA-P256"])
+def test_ecdsa_combining_schemes_report_deterministic_bounds(name):
+    with UnifiedSigner(name) as s:
+        kp = s.generate_keypair()
+        sizes = s.sizes()
+        sig = s.sign(b"x")
+        assert s.sizes() == sizes
+    assert sizes["pk_bytes"] == len(kp.public_key) and sizes["sk_bytes"] == len(kp.secret_key)
+    assert len(sig) <= sizes["sig_bytes"] and sizes["sig_bytes"] - len(sig) <= 8

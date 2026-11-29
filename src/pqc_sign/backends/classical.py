@@ -113,4 +113,9 @@ class ClassicalBackend:
         self._sk = None
 
     def nominal_sizes(self) -> tuple[int, int, int] | None:
-        return None
+        """RSA: ``None`` (DER sizes are exact, measured from a probe key). ECDSA: DER key sizes
+        and the DER signature upper bound, so the reported size never depends on one signature."""
+        if self._kind == "rsa":
+            return None
+        key = ec.generate_private_key(self._curve)
+        return len(self._encode_pk(key.public_key())), len(self._encode_sk(key)), self._max_sig

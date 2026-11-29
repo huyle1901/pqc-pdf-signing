@@ -59,6 +59,7 @@ def _algorithm_rows() -> list[dict]:
                 "core": a.core,
                 "pk_bytes": sizes["pk_bytes"],
                 "sig_bytes": sizes["sig_bytes"],
+                "sig_is_upper_bound": a.signature_size_is_upper_bound,
             }
         )
     return rows

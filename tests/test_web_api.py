@@ -86,6 +86,11 @@ def test_compare(client):
     assert len(rows) == 16 and all(r["status"] == "VALID" for r in rows)
 
 
+def test_algorithms_endpoint_reports_ecdsa_upper_bound(client):
+    rows = {r["name"]: r for r in client.get("/api/algorithms").json()["algorithms"]}
+    assert rows["ECDSA-P256"]["sig_bytes"] == 72 and rows["ECDSA-P384"]["sig_bytes"] == 104
+
+
 def test_algorithms_endpoint_17_rows(client):
     rows = client.get("/api/algorithms").json()["algorithms"]
     assert len(rows) == 17
@@ -97,6 +102,7 @@ def test_algorithms_endpoint_17_rows(client):
         "core": True,
         "pk_bytes": 1952,
         "sig_bytes": 3309,
+        "sig_is_upper_bound": False,
     }
 
 

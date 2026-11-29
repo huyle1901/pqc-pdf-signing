@@ -9,6 +9,9 @@ const STATUS_SUB = {
   MODIFIED_AFTER_SIGNING: "Data added after signing",
   NOT_SIGNED: "No signature found",
 };
+// Classical baseline of the size-comparison card; its size comes from /api/algorithms.
+const COMPARE_REFERENCE = "ECDSA-P256";
+
 const FAMILY_NAMES = {
   classical: "Classical",
   "ml-dsa": "FIPS 204 · lattice",
@@ -401,20 +404,21 @@ function renderChecks(v) {
 function renderSizeCompare(s) {
   const box = $("#size-compare");
   box.textContent = "";
-  const ref = 72; // ECDSA-P256 DER signature, upper bound
+  const refAlg = ui.algorithms.find((a) => a.name === COMPARE_REFERENCE);
+  const ref = refAlg.sig_bytes;
   const max = Math.max(s.signature_bytes, ref);
-  const row = (name, bytes, isRef) => {
+  const row = (name, bytes, isRef, alg) => {
     const pct = Math.max((bytes / max) * 100, 0.6);
     const fill = el("span", { class: isRef ? "fill ref" : "fill" });
     fill.style.width = `${pct}%`;
-    const value = el("span", { class: pct < 35 ? "value outside" : "value", text: fmtBytes(bytes) });
+    const value = el("span", { class: pct < 35 ? "value outside" : "value", text: alg ? fmtSigSize(alg) : fmtBytes(bytes) });
     if (pct < 35) value.style.left = `calc(${pct}% + 0.4rem)`;
     return el("div", { class: "size-row" }, el("span", { class: "name", text: name }), el("div", { class: "size-bar" }, fill, value));
   };
-  box.append(row(s.algorithm, s.signature_bytes, false), row("ECDSA-P256", ref, true));
-  if (s.algorithm !== "ECDSA-P256") {
+  box.append(row(s.algorithm, s.signature_bytes, false), row(COMPARE_REFERENCE, ref, true, refAlg));
+  if (s.algorithm !== COMPARE_REFERENCE) {
     const ratio = s.signature_bytes / ref;
-    box.append(el("p", { class: "size-ratio", text: `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× the size of an ECDSA-P256 signature` }));
+    box.append(el("p", { class: "size-ratio", text: `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}× the size of an ${COMPARE_REFERENCE} signature` }));
   }
 }
 
@@ -498,7 +502,7 @@ function fillAlgorithms() {
     }
     const notes = [ALGORITHM_NOTES[a.name], a.core ? null : "SHA-256 pre-hash"].filter(Boolean);
     const note = notes.map((n) => ` · ${n}`).join("");
-    const label = `${a.name} (${fmtBytes(a.sig_bytes)})${note}`;
+    const label = `${a.name} (${fmtSigSize(a)})${note}`;
     groups[a.family].append(el("option", { value: a.name, text: label }));
   }
   select.value = "ML-DSA-65";

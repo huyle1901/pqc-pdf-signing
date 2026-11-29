@@ -48,7 +48,6 @@ DERIVED_STEPS = ("tamper", "forge", "shadow")  # story steps that produce DERIVE
 ROLES = ("original", "signed", *DERIVED_ROLES)
 MAX_LAB_MESSAGE_BYTES = 1024
 FAULT_LAB_ALGORITHM = "SLH-DSA-SHA2-128f"
-ECDSA_P256_MAX_SIG = 72
 CA_NAME = "Notary CA"
 CA_ALGORITHM = "ML-DSA-87"
 COMPARE_RUNS = 3
@@ -324,7 +323,6 @@ class DemoSession:
                 "digest_alg": info.digest_alg if info else None,
                 "signature_bytes": len(info.signature) if info else None,
                 "public_key_bytes": len(info.public_key) if info else None,
-                "ecdsa_signature_bytes": ECDSA_P256_MAX_SIG,
                 "original_bytes": self._file("original").stat().st_size,
                 "document_bytes": len(data),
                 "verify_ms": elapsed,

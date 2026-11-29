@@ -22,6 +22,11 @@ function fmtBytes(n) {
   return `${(n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} MB`;
 }
 
+// Signature size of a registry row; "≤" marks a DER upper bound (ECDSA signature lengths vary).
+function fmtSigSize(a) {
+  return `${a.sig_is_upper_bound ? "≤ " : ""}${fmtBytes(a.sig_bytes)}`;
+}
+
 function fmtMs(ms) {
   if (ms == null) return "–";
   if (ms < 1) return `${ms.toFixed(3)} ms`;

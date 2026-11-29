@@ -114,3 +114,20 @@ def test_out_of_order_error_is_shown_inline(server, browser):
     )
     assert "not a PDF" in page.inner_text('.step[data-step="contract"] .error')
     page.close()
+
+
+def test_ecdsa_size_is_the_same_number_everywhere(server, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.goto(server)
+    page.wait_for_load_state("networkidle")
+    picker = page.locator("#algorithm option[value='ECDSA-P256']").inner_text()
+    assert "≤ 72 B" in picker
+
+    _click(page, "Create sample contract")
+    page.select_option("#algorithm", "ML-DSA-65")
+    _click(page, "Generate Alice's key")
+    _click(page, "Sign as Alice")
+    _click(page, "Verify as Bob")
+    card = page.inner_text("#size-compare")
+    assert "ECDSA-P256" in card and "≤ 72 B" in card
+    page.close()

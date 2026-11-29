@@ -35,6 +35,11 @@ class AlgorithmSpec:
         raise ValueError(f"unknown algorithm family {self.family!r}")
 
     @property
+    def signature_size_is_upper_bound(self) -> bool:
+        """True when the signature length varies (DER ECDSA part), so sizes are an upper bound."""
+        return "ecdsa" in self.backend_id
+
+    @property
     def is_liboqs(self) -> bool:
         return self.kind == "liboqs"
 

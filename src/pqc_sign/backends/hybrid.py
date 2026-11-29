@@ -9,7 +9,7 @@ signature is valid iff both verify. This mirrors the idea of IETF LAMPS composit
 from __future__ import annotations
 
 from pqc_sign.algorithms import AlgorithmSpec, get_algorithm
-from pqc_sign.backends.base import pack_parts, unpack_parts
+from pqc_sign.backends.base import pack_parts, packed_length, unpack_parts
 from pqc_sign.backends.classical import ClassicalBackend
 from pqc_sign.backends.oqs import OqsBackend
 
@@ -62,4 +62,5 @@ class HybridBackend:
         self._ec.close()
 
     def nominal_sizes(self) -> tuple[int, int, int] | None:
-        return None
+        ml, ec = self._ml.nominal_sizes(), self._ec.nominal_sizes()
+        return packed_length(ml[0], ec[0]), packed_length(ml[1], ec[1]), packed_length(ml[2], ec[2])
