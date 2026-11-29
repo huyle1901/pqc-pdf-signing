@@ -1,82 +1,22 @@
-"""End-to-end test of the demo UI in a real (headless) Chromium via Playwright.
+"""End-to-end test of the demo story in a real (headless) Chromium via Playwright.
 
-Skipped automatically when Playwright's Chromium is not installed
-(install with: uv run playwright install chromium).
+Fixtures live in conftest.py; skipped automatically when Chromium is not installed.
 """
 
 from __future__ import annotations
 
-import socket
-import threading
-import time
-from urllib.parse import urlparse
-
 import pytest
-import uvicorn
 
-from pqc_sign.web.app import create_app
+from ._helpers import click as _click
+from ._helpers import idle as _idle
+from ._helpers import watch
 
-playwright = pytest.importorskip("playwright.sync_api")
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-@pytest.fixture(scope="module")
-def server(tmp_path_factory):
-    port = _free_port()
-    config = uvicorn.Config(
-        create_app(tmp_path_factory.mktemp("ui")), host="127.0.0.1", port=port, log_level="error"
-    )
-    srv = uvicorn.Server(config)
-    thread = threading.Thread(target=srv.run, daemon=True)
-    thread.start()
-    deadline = time.time() + 15
-    while not srv.started:
-        if time.time() > deadline:
-            pytest.fail("demo server did not start")
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}/"
-    srv.should_exit = True
-    thread.join(timeout=5)
-
-
-@pytest.fixture(scope="module")
-def browser():
-    with playwright.sync_playwright() as p:
-        try:
-            b = p.chromium.launch(headless=True)
-        except Exception as e:  # noqa: BLE001
-            pytest.skip(f"Playwright Chromium not available: {e}")
-        yield b
-        b.close()
-
-
-def _idle(page) -> None:
-    page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
-
-
-def _click(page, name: str) -> None:
-    page.get_by_role("button", name=name).click()
-    _idle(page)
+pytest.importorskip("playwright.sync_api")
 
 
 def test_full_story(server, browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    console_errors: list[str] = []
-    foreign_requests: list[str] = []
-    page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
-    page.on(
-        "request",
-        lambda r: (
-            foreign_requests.append(r.url)
-            if urlparse(r.url).hostname not in ("127.0.0.1", None) and not r.url.startswith("data:")
-            else None
-        ),
-    )
+    console_errors, foreign_requests = watch(page)
 
     page.goto(server)
     page.wait_for_load_state("networkidle")
