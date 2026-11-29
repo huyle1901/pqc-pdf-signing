@@ -323,7 +323,7 @@ def test_missing_startxref_is_refused(alice):
     broken = _minimal_pdf().replace(b"startxref", b"startxrex")
     from pypdf.errors import PdfReadError
 
-    # pypdf refuses the file before our own startxref check can be reached
+    # pypdf refuses a file without startxref while parsing it
     with pytest.raises(PdfReadError, match="startxref"):
         sign_bytes(broken, alice)
 

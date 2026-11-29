@@ -1,8 +1,8 @@
 """NIST ACVP sigVer known-answer tests for ML-DSA (FIPS 204) and SLH-DSA (FIPS 205).
 
 Vectors come from usnistgov/ACVP-Server (see the fixture header and
-``scripts/extract_acvp_vectors.py``). liboqs verifies each vector with the vector's own context;
-the expected result is ACVP's ``testPassed``.
+``scripts/extract_acvp_vectors.py``). Every equal-length vector is verified through
+``OqsBackend`` with the vector's own context; the expected result is ACVP's ``testPassed``.
 """
 
 import gzip
@@ -13,8 +13,8 @@ import pytest
 
 from pqc_sign import backends
 from pqc_sign.algorithms import ALGORITHMS, get_algorithm
+from pqc_sign.backends.oqs import OqsBackend
 from pqc_sign.crypto_wrapper import UnifiedSigner
-from pqc_sign.oqs_loader import load_oqs
 
 VECTORS = Path(__file__).parent / "vectors"
 
@@ -55,7 +55,7 @@ def backend_for():
         b.close()
 
 
-def _check_against_liboqs(v: dict, backend_for) -> None:
+def _check_vector(v: dict, backend_for) -> None:
     name = v["algorithm"]
     backend = backend_for(name)
     pk, sig = _bytes(v, "pk"), _bytes(v, "signature")
@@ -67,24 +67,28 @@ def _check_against_liboqs(v: dict, backend_for) -> None:
     if wrong_length:
         # liboqs 0.16.0 SLH-DSA reads out of bounds on short signatures (GHSA-4v62-6gqr-8xw7),
         # so a wrongly sized input must never reach it. NIST marks exactly these vectors as
-        # "invalid signature - too small/too large"; every equal-length vector goes to liboqs.
+        # "invalid signature - too small/too large"; every equal-length vector goes to our backend.
         assert not v["testPassed"]
         assert v["reason"].startswith("invalid signature - too"), v["reason"]
         return
-    oqs = load_oqs()
-    with oqs.Signature(get_algorithm(name).backend_id) as verifier:
-        got = verifier.verify_with_ctx_str(_bytes(v, "message"), sig, _bytes(v, "context"), pk)
+    # equal-length vectors go through our own path with the vector's context
+    ours = OqsBackend(get_algorithm(name), context=_bytes(v, "context"))
+    try:
+        assert ours.well_formed(sig, pk)
+        got = ours.verify_unchecked(_bytes(v, "message"), sig, pk)
+    finally:
+        ours.close()
     assert got is v["testPassed"], v["reason"]
 
 
 @pytest.mark.parametrize("v", MLDSA["vectors"], ids=_ids(MLDSA["vectors"]))
 def test_mldsa_acvp_sigver(v, backend_for):
-    _check_against_liboqs(v, backend_for)
+    _check_vector(v, backend_for)
 
 
 @pytest.mark.parametrize("v", SLHDSA["vectors"], ids=_ids(SLHDSA["vectors"]))
 def test_slhdsa_acvp_sigver(v, backend_for):
-    _check_against_liboqs(v, backend_for)
+    _check_vector(v, backend_for)
 
 
 @pytest.mark.parametrize("v", [v for v in ALL if v["testPassed"]], ids=_id)

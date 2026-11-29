@@ -46,7 +46,7 @@
 
 **Files:** Create `src/pqc_sign/backends/composite.py`, `tests/vectors/rfc10073_mldsa65_ecdsa_p256.json`, `tests/test_composite.py`; Modify `algorithms.py`, `sample_data.py` (sizes), `docs/csv-data-dictionary.md`, `results/sample/*`, web family label for the simplified hybrid.
 
-**Interfaces:** `composite.message_representative(message: bytes, ctx: bytes = b"") -> bytes`; `composite.verify(public_key, message, signature, ctx=b"") -> bool`; `CompositeBackend` implements `Backend` (sk = `pack_parts(mldsa_sk, ec_pkcs8)` — internal format, documented as not the RFC seed encoding because liboqs exposes no seeded ML-DSA keygen).
+**Interfaces:** `composite.message_representative(message: bytes, ctx: bytes = b"") -> bytes`; `CompositeBackend(spec, ctx=b"")` takes the application context at construction and implements `Backend` (sk = `pack_parts(mldsa_sk, ec_pkcs8)` — internal format, documented as not the RFC seed encoding because liboqs exposes no seeded ML-DSA keygen).
 
 - [ ] Step 1: tests — `test_message_representative_matches_rfc_example` (RFC 10073 §E example of M' for this OID), `test_rfc_vector_verifies` (`s`, empty ctx) and `test_rfc_vector_with_context_verifies` (`sWithContext`), `test_roundtrip`, `test_rejects_mixed_components`, `test_rejects_wrong_label`, `test_rejects_bad_lengths`, `test_registry_now_17_algorithms_16_core`, `test_pdf_sign_verify_with_composite`.
 - [ ] Step 2: FAIL → Step 3: implement; extract the vector from the RFC text into the JSON fixture with a small script kept in `scripts/` → Step 4: suite green; `pqc-pdf algorithms` lists it → Step 5: commit `feat: RFC 10073 composite ML-DSA-65 + ECDSA-P256 verified against the RFC test vector`.

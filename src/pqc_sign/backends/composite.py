@@ -15,16 +15,15 @@ secret key cannot be loaded because liboqs exposes no seeded ML-DSA key generati
 is covered by round-trip tests. The secret key of this backend is an internal format,
 ``pack_parts(ml_dsa_sk, ecdsa_pkcs8)``, and is not the RFC seed encoding.
 
-``verify`` (module level, used with the RFC vectors) returns ``False`` on a cryptographic
-mismatch and raises ``ValueError``/``TypeError`` for malformed input; ``UnifiedSigner.verify``
-is the boundary that maps those exceptions to ``False``.
+The application context string (RFC 10073 ``ctx``, at most 255 bytes) is fixed at construction,
+like the ML-DSA context of ``OqsBackend``. ``UnifiedSigner.verify`` is the one boundary that
+maps library exceptions to ``False``.
 """
 
 from __future__ import annotations
 
 import hashlib
 
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -37,10 +36,7 @@ NAME = "Composite-ML-DSA-65-ECDSA-P256"
 PREFIX = b"CompositeAlgorithmSignatures2025"
 LABEL = b"COMPSIG-MLDSA65-ECDSA-P256-SHA512"
 
-_MLDSA_PK_LEN = 1952
-_MLDSA_SIG_LEN = 3309
 _POINT_LEN = 65  # 0x04 || X || Y
-_ECDSA_MAX_SIG = 72
 
 
 def message_representative(message: bytes, ctx: bytes = b"") -> bytes:
@@ -67,9 +63,13 @@ def _spki_to_point(spki: bytes) -> bytes:
 class CompositeBackend:
     """ML-DSA-65 (liboqs, context = Label) + ECDSA P-256 (``cryptography``) behind one key."""
 
-    def __init__(self, spec: AlgorithmSpec):
+    def __init__(self, spec: AlgorithmSpec, ctx: bytes = b""):
+        if len(ctx) > 255:
+            raise ValueError("composite context string is longer than 255 bytes")
         self.spec = spec
+        self._ctx = ctx
         self._ml = OqsBackend(get_algorithm("ML-DSA-65"), context=LABEL)
+        self._ml_pk_len, _, self._ml_sig_len = self._ml.nominal_sizes()
         self._ec = ClassicalBackend(get_algorithm("ECDSA-P256"))
         self._spki_cache: tuple[bytes, bytes] | None = None
 
@@ -90,29 +90,30 @@ class CompositeBackend:
 
     def load(self, public_key: bytes, secret_key: bytes) -> None:
         ml_sk, ec_sk = unpack_parts(secret_key, 2)
-        self._ml.load(public_key[:_MLDSA_PK_LEN], ml_sk)
+        self._ml.load(public_key[: self._ml_pk_len], ml_sk)
         self._ec.load(b"", ec_sk)
 
     def _sign_representative(self, representative: bytes) -> bytes:
         return self._ml.sign(representative) + self._ec.sign(representative)
 
-    def sign(self, message: bytes, ctx: bytes = b"") -> bytes:
-        return self._sign_representative(message_representative(message, ctx))
+    def sign(self, message: bytes) -> bytes:
+        return self._sign_representative(message_representative(message, self._ctx))
 
     def well_formed(self, signature: bytes, public_key: bytes) -> bool:
-        if len(public_key) != _MLDSA_PK_LEN + _POINT_LEN or public_key[_MLDSA_PK_LEN] != 0x04:
+        ml_pk = public_key[: self._ml_pk_len]
+        point = public_key[self._ml_pk_len :]
+        if len(point) != _POINT_LEN or point[0] != 0x04:
             return False
-        if not _MLDSA_SIG_LEN < len(signature) <= _MLDSA_SIG_LEN + _ECDSA_MAX_SIG:
-            return False
-        return self._ml.well_formed(signature[:_MLDSA_SIG_LEN], public_key[:_MLDSA_PK_LEN])
+        ml_sig, ec_sig = signature[: self._ml_sig_len], signature[self._ml_sig_len :]
+        return self._ml.well_formed(ml_sig, ml_pk) and self._ec.well_formed(ec_sig, point)
 
-    def verify_unchecked(
-        self, message: bytes, signature: bytes, public_key: bytes, ctx: bytes = b""
-    ) -> bool:
-        m = message_representative(message, ctx)
-        ml_ok = self._ml.verify_unchecked(m, signature[:_MLDSA_SIG_LEN], public_key[:_MLDSA_PK_LEN])
+    def verify_unchecked(self, message: bytes, signature: bytes, public_key: bytes) -> bool:
+        m = message_representative(message, self._ctx)
+        ml_ok = self._ml.verify_unchecked(
+            m, signature[: self._ml_sig_len], public_key[: self._ml_pk_len]
+        )
         ec_ok = self._ec.verify_unchecked(
-            m, signature[_MLDSA_SIG_LEN:], self._ec_spki(public_key[_MLDSA_PK_LEN:])
+            m, signature[self._ml_sig_len :], self._ec_spki(public_key[self._ml_pk_len :])
         )
         return ml_ok and ec_ok
 
@@ -122,20 +123,3 @@ class CompositeBackend:
 
     def nominal_sizes(self) -> tuple[int, int, int] | None:
         return None
-
-
-def verify(public_key: bytes, message: bytes, signature: bytes, ctx: bytes = b"") -> bool:
-    """Verify a raw RFC 10073 signature (used with the RFC test vectors).
-
-    A signature that simply does not verify returns ``False``; ``ValueError`` from malformed
-    input propagates (``UnifiedSigner.verify`` is the one place that maps those to ``False``).
-    """
-    backend = CompositeBackend(get_algorithm(NAME))
-    try:
-        if not backend.well_formed(signature, public_key):
-            return False
-        return backend.verify_unchecked(message, signature, public_key, ctx)
-    except InvalidSignature:
-        return False
-    finally:
-        backend.close()

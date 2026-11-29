@@ -4,9 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
+from cryptography.exceptions import InvalidSignature
 
 from pqc_sign.algorithms import ALGORITHMS, core_algorithms, get_algorithm
 from pqc_sign.backends import composite
+from pqc_sign.backends.composite import CompositeBackend
 from pqc_sign.crypto_wrapper import UnifiedSigner
 from pqc_sign.fixtures import make_contract_pdf
 from pqc_sign.pdf_signer import Status, sign_bytes, verify_bytes
@@ -19,6 +21,17 @@ VECTOR = json.loads(
 
 def _vec(key: str) -> bytes:
     return bytes.fromhex(VECTOR[key])
+
+
+def _verify(pk: bytes, message: bytes, sig: bytes, ctx: bytes = b"") -> bool:
+    """Verify through the backend's own layers (``UnifiedSigner.verify`` minus the map)."""
+    backend = CompositeBackend(get_algorithm(NAME), ctx=ctx)
+    try:
+        return backend.well_formed(sig, pk) and backend.verify_unchecked(message, sig, pk)
+    except InvalidSignature:  # the ECDSA component signals a mismatch by raising
+        return False
+    finally:
+        backend.close()
 
 
 def test_message_representative_matches_rfc_example():
@@ -42,14 +55,31 @@ def test_message_representative_rejects_long_context():
 
 
 def test_rfc_vector_verifies():
-    assert composite.verify(_vec("pk"), _vec("message"), _vec("s")) is True
+    assert _verify(_vec("pk"), _vec("message"), _vec("s")) is True
+    with UnifiedSigner(NAME) as signer:  # the public boundary agrees
+        assert signer.verify(_vec("message"), _vec("s"), _vec("pk")) is True
+
+
+def test_rfc_sizes_are_derived_from_the_ml_dsa_component():
+    backend = CompositeBackend(get_algorithm(NAME))
+    try:
+        assert backend._ml_pk_len == 1952
+        assert backend._ml_sig_len == 3309
+    finally:
+        backend.close()
+
+
+def test_context_longer_than_255_bytes_is_rejected_at_construction():
+    CompositeBackend(get_algorithm(NAME), ctx=b"x" * 255).close()
+    with pytest.raises(ValueError):
+        CompositeBackend(get_algorithm(NAME), ctx=b"x" * 256)
 
 
 def test_rfc_vector_with_context_verifies():
     pk, m, s, ctx = _vec("pk"), _vec("message"), _vec("sWithContext"), _vec("ctx")
-    assert composite.verify(pk, m, s, ctx) is True
-    assert composite.verify(pk, m, s) is False  # wrong (empty) context
-    assert composite.verify(pk, m + b"x", s, ctx) is False
+    assert _verify(pk, m, s, ctx) is True
+    assert _verify(pk, m, s) is False  # wrong (empty) context
+    assert _verify(pk, m + b"x", s, ctx) is False
 
 
 def test_roundtrip():
@@ -60,7 +90,7 @@ def test_roundtrip():
         assert 3309 < len(sig) <= 3309 + 72
         assert s.verify(b"hello", sig, kp.public_key) is True
         assert s.verify(b"hellp", sig, kp.public_key) is False
-        assert composite.verify(kp.public_key, b"hello", sig) is True
+        assert _verify(kp.public_key, b"hello", sig) is True
 
 
 def test_roundtrip_via_key_file(tmp_path):
@@ -158,7 +188,7 @@ def test_rejects_simplified_hybrid_pair():
         hsig = h.sign(b"m")
     with UnifiedSigner(NAME) as s:
         assert s.verify(b"m", hsig, hk.public_key) is False
-    assert composite.verify(hk.public_key, b"m", hsig) is False
+    assert _verify(hk.public_key, b"m", hsig) is False
 
 
 def test_verify_parses_public_key_once(monkeypatch):

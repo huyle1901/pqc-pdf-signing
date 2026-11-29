@@ -24,9 +24,14 @@ import urllib.request
 from pathlib import Path
 
 RETRIEVED = "2026-11-29"
-BASE = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/master/gen-val/json-files/"
-MLDSA_URL = BASE + "ML-DSA-sigVer-FIPS204/internalProjection.json"
-SLHDSA_URL = BASE + "SLH-DSA-sigVer-FIPS205/internalProjection.json"
+BASE = "https://raw.githubusercontent.com/usnistgov/ACVP-Server/"
+# Latest ACVP-Server commits touching each file as of RETRIEVED (pinned, not ``master``).
+MLDSA_COMMIT = "a7f283cdc87d2d6dd93c1bac59e5622c5f9f8324"
+SLHDSA_COMMIT = "112690e8484dba7077709a05b1f3af58ddefdd5d"
+MLDSA_URL = f"{BASE}{MLDSA_COMMIT}/gen-val/json-files/ML-DSA-sigVer-FIPS204/internalProjection.json"
+SLHDSA_URL = (
+    f"{BASE}{SLHDSA_COMMIT}/gen-val/json-files/SLH-DSA-sigVer-FIPS205/internalProjection.json"
+)
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "tests/vectors"
 
 MLDSA_SETS = ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87")
@@ -96,8 +101,13 @@ def slhdsa_vectors(doc: dict) -> list[dict]:
     return out + [_vector(name, t) for t in _valid_plus_one_per_reason(tests)]
 
 
-def write(path: Path, source_url: str, rule: str, vectors: list[dict]) -> None:
-    header = {"source": source_url, "retrieved": RETRIEVED, "selection": rule}
+def write(path: Path, source_url: str, commit: str, rule: str, vectors: list[dict]) -> None:
+    header = {
+        "source": source_url,
+        "commit": commit,
+        "retrieved": RETRIEVED,
+        "selection": rule,
+    }
     payload = json.dumps({"header": header, "vectors": vectors}, separators=(",", ":"))
     with gzip.GzipFile(path, "wb", mtime=0) as f:  # mtime=0: reproducible bytes
         f.write(payload.encode())
@@ -112,12 +122,14 @@ def main(argv: list[str]) -> None:
     write(
         out / "acvp_mldsa_sigver.json.gz",
         MLDSA_URL,
+        MLDSA_COMMIT,
         "external/pure groups of ML-DSA-44/65/87, all tests",
         mldsa_vectors(load(argv[1])),
     )
     write(
         out / "acvp_slhdsa_sigver.json.gz",
         SLHDSA_URL,
+        SLHDSA_COMMIT,
         "external/pure groups of the registry SLH-DSA sets: all valid tests plus one test per "
         "invalid reason; HashSLH-DSA-SHA2-128f from external/preHash SLH-DSA-SHA2-128f with "
         "hashAlg SHA2-256, selected the same way",
