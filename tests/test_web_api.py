@@ -171,3 +171,17 @@ def test_static_assets_are_revalidated_so_updates_show_immediately(client):
         r = client.get(path)
         assert r.status_code == 200
         assert r.headers["cache-control"] in ("no-cache", "no-store"), path
+
+
+def test_pypdf_errors_become_400_json(client, monkeypatch):
+    from pypdf.errors import PdfReadError
+
+    def broken(*args, **kwargs):
+        raise PdfReadError("EOF marker not found")
+
+    client.post("/api/contract")
+    client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    monkeypatch.setattr(client.app.state.session, "sign", broken)
+    r = client.post("/api/sign", json={})
+    assert r.status_code == 400
+    assert r.json() == {"error": "this PDF cannot be processed (EOF marker not found)"}

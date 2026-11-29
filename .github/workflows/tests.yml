@@ -40,7 +40,7 @@ jobs:
         run: uv run playwright install --with-deps chromium
 
       - name: Tests
-        run: uv run pytest -q
+        run: uv run pytest -q --cov=pqc_sign --cov-report=term-missing --cov-fail-under=95
         env:
           HYPOTHESIS_PROFILE: ci
 

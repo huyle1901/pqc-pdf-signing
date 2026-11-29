@@ -59,3 +59,17 @@ def test_cli_plots(tmp_path, capsys):
 
 def test_cli_plots_missing_dir(tmp_path, capsys):
     assert main(["plots", str(tmp_path / "nope")]) == 1
+
+
+def test_mldsa_histogram_notes_samples_beyond_p99(tmp_path):
+    from pqc_sign.csv_schema import read_csv, write_csv
+
+    run = _sample_copy(tmp_path)
+    name = "exp1_mldsa_distribution.csv"
+    rows = read_csv(run / name)
+    bulk = [dict(r, sample=i) for i in range(3) for r in rows]
+    bulk.append(dict(bulk[0], sample=999, sign_time_ms=1000.0))  # one extreme outlier
+    write_csv(run / name, bulk)
+    generate(run)
+    svg = (run / "figures" / "fig3_mldsa_histogram.svg").read_text()
+    assert "samples &gt; p99 not shown" in svg

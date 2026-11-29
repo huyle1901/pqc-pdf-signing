@@ -104,6 +104,20 @@ def test_upload_without_amount_flips_byte(session, tmp_path):
     assert session.state()["source_name"] == "invoice.pdf"
 
 
+def test_upload_without_amount_forge_flips_byte_and_resigns_with_new_key(session, tmp_path):
+    pdf = make_synthetic_pdf(tmp_path / "u.pdf", 20_000)
+    session.upload("invoice.pdf", pdf.read_bytes())
+    session.keygen("ML-DSA-44")
+    session.sign()
+    action = session.forge()
+    assert action["action"] == "forge" and "changed one byte" in action["detail"]
+    assert action["algorithm"] == "ML-DSA-44"
+    assert session.mallory is not None
+    assert session.mallory.public_key != session.alice.public_key
+    assert session.verify("forged")["status"] == "UNTRUSTED_SIGNER"
+    assert not (session.workdir / "_content.pdf").exists()  # scratch file cleaned up
+
+
 def test_upload_rejects_non_pdf(session):
     with pytest.raises(ValueError, match="PDF"):
         session.upload("x.pdf", b"not a pdf")
@@ -209,3 +223,10 @@ def test_compare_reports_median_of_several_runs(session):
     session.create_contract()
     rows = session.compare()
     assert all(r["runs"] == 3 for r in rows)
+
+
+def test_page_texts_of_unreadable_file_is_empty(tmp_path):
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"%PDF-1.4 garbage")
+    assert DemoSession._page_texts(bad) == []
+    assert DemoSession._page_texts(tmp_path / "missing.pdf") == []

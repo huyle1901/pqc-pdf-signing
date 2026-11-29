@@ -48,3 +48,12 @@ def test_exp1c_rows_and_schema():
 def test_profiles_define_rejection_samples():
     assert br.PROFILES["full"].rejection_samples == 2000
     assert 0 < br.PROFILES["quick"].rejection_samples <= 100
+
+
+def test_bad_reference_signature_is_an_error_not_a_count(monkeypatch):
+    from dilithium_py.ml_dsa import ML_DSA_44
+
+    monkeypatch.setattr(ML_DSA_44, "verify", lambda *a, **k: False)
+    with pytest.raises(RuntimeError, match="bad signature"):
+        signing_iterations("ML-DSA-44", 1)
+    assert "_expand_mask_vector" not in vars(ML_DSA_44)  # counter removed on the error path too
