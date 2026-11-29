@@ -59,11 +59,17 @@ def _check_against_liboqs(v: dict, backend_for) -> None:
     name = v["algorithm"]
     backend = backend_for(name)
     pk, sig = _bytes(v, "pk"), _bytes(v, "signature")
-    if not backend.well_formed(sig, pk):
+    pk_len, _, sig_len = backend.nominal_sizes()
+    wrong_length = len(pk) != pk_len or len(sig) != sig_len
+    assert backend.well_formed(sig, pk) is not wrong_length, (
+        "the length layer must reject exactly the wrong-length inputs"
+    )
+    if wrong_length:
         # liboqs 0.16.0 SLH-DSA reads out of bounds on short signatures (GHSA-4v62-6gqr-8xw7),
-        # so a wrongly sized signature or key must never reach it. The exact-length layer has to
-        # catch exactly the vectors NIST marks as invalid.
-        assert not v["testPassed"], f"{name} tc{v['tcId']}: conformant vector rejected as malformed"
+        # so a wrongly sized input must never reach it. NIST marks exactly these vectors as
+        # "invalid signature - too small/too large"; every equal-length vector goes to liboqs.
+        assert not v["testPassed"]
+        assert v["reason"].startswith("invalid signature - too"), v["reason"]
         return
     oqs = load_oqs()
     with oqs.Signature(get_algorithm(name).backend_id) as verifier:
@@ -85,12 +91,6 @@ def test_slhdsa_acvp_sigver(v, backend_for):
 def test_valid_vectors_are_well_formed(v, backend_for):
     """The exact-length layer never rejects a conformant input."""
     assert backend_for(v["algorithm"]).well_formed(_bytes(v, "signature"), _bytes(v, "pk"))
-
-
-@pytest.mark.parametrize("v", [v for v in SLHDSA["vectors"] if "too" in v["reason"]], ids=_id)
-def test_wrong_length_signatures_are_not_well_formed(v, backend_for):
-    assert not v["testPassed"]
-    assert not backend_for(v["algorithm"]).well_formed(_bytes(v, "signature"), _bytes(v, "pk"))
 
 
 _EMPTY_CTX_VALID = [v for v in ALL if v["testPassed"] and not v["context"]]
