@@ -1,0 +1,500 @@
+// PQC Notary — the "Inside the algorithm" view: ML-DSA lab, SLH-DSA lab and PDF anatomy.
+// Every number and shape drawn here comes from the API response of the run just made.
+// Plain script; shared helpers are in common.js. Labs have their own busy state, so they
+// never block the demo story (and the story never blocks them).
+"use strict";
+
+// FIPS 204, Table 1: expected number of repetitions of the signing loop.
+const MLDSA_EXPECTED = { "ML-DSA-44": 4.25, "ML-DSA-65": 5.1, "ML-DSA-87": 3.85 };
+const MLDSA_PARTS = { c_tilde: "c̃ (commitment hash)", z: "z (response)", h: "h (hint)" };
+const GATE_ORDER = ["z", "r0", "ct0", "hint"];
+const GATE_REJECT = { z: "z too large", r0: "r0 too large", ct0: "c·t0 too large", hint: "too many hints" };
+// FIPS 205, Table 2: number of hypertree layers d, for the fault picker before the first run
+// (rebuilt from the response's params after every run).
+const SLH_LAYERS = { "128s": 7, "128f": 22, "192f": 22, "256s": 8, "256f": 17 };
+const ANATOMY_ROLES = ["original", "signed", "tampered", "forged", "shadowed"];
+
+const lab = {
+  slhRuns: new Map(), // algorithm -> last liboqs run this session (for the s-vs-f comparison)
+  mapKeys: new WeakMap(), // container -> key of the byte map it currently shows
+};
+
+// ------------------------------------------------------------------ busy + errors
+
+function setLabBusy(panel, busy) {
+  panel.setAttribute("aria-busy", String(busy));
+  for (const c of $$(".lab-bar button, .lab-bar select, .lab-bar input", panel)) c.disabled = busy;
+}
+
+async function labRun(panel, fn) {
+  if (panel.getAttribute("aria-busy") === "true") return;
+  const error = $(":scope > .error", panel);
+  error.textContent = "";
+  setLabBusy(panel, true);
+  try {
+    await fn();
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    setLabBusy(panel, false);
+  }
+}
+
+// ------------------------------------------------------------------ tabs (roving tabindex)
+
+function selectLabTab(tab, focus = false) {
+  for (const t of $$(".lab-tabs [role=tab]")) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    $(`#${t.getAttribute("aria-controls")}`).hidden = !on;
+  }
+  if (focus) tab.focus();
+  if (tab.id === "tab-anatomy") refreshAnatomyDocs();
+}
+
+function onLabTabKey(e) {
+  const tabs = $$(".lab-tabs [role=tab]");
+  const i = tabs.indexOf(e.currentTarget);
+  const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  selectLabTab(tabs[(next + tabs.length) % tabs.length], true);
+}
+
+// ------------------------------------------------------------------ shared pieces
+
+function stat(key, value, note, cls = "") {
+  return el("div", { class: `stat ${cls}`.trim() },
+    el("span", { class: "stat-k", text: key }),
+    el("span", { class: "stat-v", text: value }),
+    note ? el("span", { class: "stat-n", text: note }) : "");
+}
+
+function legend(parts) {
+  const list = el("ul", { class: "bar-legend" });
+  for (const p of parts) {
+    list.append(el("li", { class: p.cls || "" },
+      el("span", { class: "swatch", "aria-hidden": "true" }),
+      el("span", { class: "lg-label", text: p.label }),
+      el("span", { class: "lg-size", text: fmtBytes(p.end - p.start) })));
+  }
+  return list;
+}
+
+function figure(caption, ...content) {
+  return el("figure", { class: "lab-figure" }, el("figcaption", { text: caption }), ...content);
+}
+
+// ------------------------------------------------------------------ ML-DSA lab
+
+async function runMldsa() {
+  const panel = $("#panel-mldsa");
+  await labRun(panel, async () => {
+    const res = await api("POST", "/api/lab/mldsa", {
+      algorithm: $("#mldsa-alg").value,
+      message: $("#mldsa-msg").value,
+    });
+    renderMldsa(res);
+  });
+}
+
+function gateCell(gate, state) {
+  const icon = { pass: "✓", fail: "✗", skip: "–" }[state];
+  const word = { pass: "pass", fail: "fail", skip: "not checked" }[state];
+  return el("td", { class: `gate ${state}`, "data-gate": gate.name },
+    el("span", { class: "gate-name", text: gate.label }),
+    el("span", { class: "light", "aria-hidden": "true", text: icon }),
+    el("span", { class: "gate-num" },
+      el("span", { class: "gate-value", text: fmtInt(gate.value) }),
+      el("span", { class: "gate-bound", text: ` / ${fmtInt(gate.bound)}` })),
+    el("span", { class: "gate-state", text: word }));
+}
+
+function renderMldsa(res) {
+  const box = $("#mldsa-result");
+  box.textContent = "";
+  const p = res.params;
+  const expected = MLDSA_EXPECTED[res.algorithm];
+
+  const summary = el("div", { class: "lab-summary" },
+    stat("Attempts", fmtInt(res.attempt_count), `expected (FIPS 204): ${expected}`, "count"),
+    stat("Signature", fmtBytes(res.signature_bytes), `${res.algorithm} · message ${fmtBytes(res.message_bytes)}`),
+    stat("liboqs check", res.liboqs_verified ? "✓ verifies" : "✗ rejects",
+      "an independent implementation verifies the reference signature", res.liboqs_verified ? "ok" : "bad"),
+    stat("Hedged signing", res.hedged.differ ? "✓ differ" : "✗ identical",
+      res.hedged.differ
+        ? `two liboqs signatures of the same message differ (${fmtBytes(res.hedged.signature_bytes)} each)`
+        : "two liboqs signatures of the same message are identical",
+      res.hedged.differ ? "ok" : "bad"));
+  summary.querySelector(".count .stat-v").id = "mldsa-count";
+
+  const parts = res.layout.map((l) => ({ ...l, label: MLDSA_PARTS[l.part] || l.part, cls: `p-${l.part}` }));
+  const bar = figure("Signature bytes: c̃ | z | h", byteBar(parts, { caption: "ML-DSA signature layout" }), legend(parts));
+
+  const params = el("p", { class: "lab-params" },
+    `${res.algorithm}: γ1 = ${fmtInt(p.gamma1)} · γ2 = ${fmtInt(p.gamma2)} · β = ${p.beta} · ω = ${p.omega} · τ = ${p.tau} · (k, l) = (${p.k}, ${p.l})`);
+
+  const labels = res.attempts[0].gates.map((g) => g.label);
+  const head = el("tr", {}, el("th", { scope: "col", text: "Attempt" }),
+    ...labels.map((l) => el("th", { scope: "col", text: l })), el("th", { scope: "col", text: "Outcome" }));
+  const body = el("tbody");
+  for (const a of res.attempts) {
+    const failAt = a.failed_gate ? GATE_ORDER.indexOf(a.failed_gate) : -1;
+    const accepted = a.failed_gate === null;
+    const row = el("tr", { class: `attempt ${accepted ? "accepted" : "rejected"}`, "data-index": String(a.index) });
+    row.style.setProperty("--i", String(Math.min(a.index - 1, 12)));
+    row.append(el("th", { scope: "row", class: "att-index", text: `#${a.index}` }));
+    a.gates.forEach((g, i) => {
+      const state = failAt >= 0 && i > failAt ? "skip" : g.ok ? "pass" : "fail";
+      row.append(gateCell(g, state));
+    });
+    const failed = a.gates.find((g) => g.name === a.failed_gate);
+    row.append(el("td", { class: "outcome" }, accepted
+      ? el("span", { class: "verdict-chip ok", text: "✓ Accepted" })
+      : el("span", { class: "verdict-chip bad", title: failed ? failed.label : "",
+        text: `✗ Rejected: ${GATE_REJECT[a.failed_gate] || a.failed_gate}` })));
+    body.append(row);
+  }
+  const table = el("table", { class: "attempts", "aria-label": `Signing attempts of ${res.algorithm}` },
+    el("thead", {}, head), body);
+  const note = el("p", { class: "lab-note",
+    text: "“Not checked”: the signer restarts at the first failing check; the later values are computed here only to show them." });
+
+  box.append(summary, el("div", { class: "lab-cols" }, bar, params), el("div", { class: "table-scroll" }, table), note);
+}
+
+// ------------------------------------------------------------------ SLH-DSA lab
+
+function fillFlipOptions(layers) {
+  const select = $("#slhdsa-flip");
+  const d = layers || SLH_LAYERS[$("#slhdsa-alg").value.slice(-4)];
+  const keep = select.value;
+  select.textContent = "";
+  select.append(el("option", { value: "", text: "No fault" }), el("option", { value: "fors", text: "Flip a byte in FORS" }));
+  for (let i = 0; i < d; i++) select.append(el("option", { value: `layer:${i}`, text: `Flip a byte in layer ${i}` }));
+  select.value = $$("option", select).some((o) => o.value === keep) ? keep : "";
+}
+
+async function runSlhdsa() {
+  const panel = $("#panel-slhdsa");
+  await labRun(panel, async () => {
+    const flip = $("#slhdsa-flip").value || null;
+    const res = await api("POST", "/api/lab/slhdsa", {
+      algorithm: $("#slhdsa-alg").value,
+      message: $("#slhdsa-msg").value,
+      flip,
+    });
+    lab.slhRuns.set(res.algorithm, res);
+    fillFlipOptions(res.params.d);
+    renderSlhdsa(res);
+  });
+}
+
+function partLabel(part) {
+  if (part === "R") return "R (randomizer)";
+  if (part === "fors") return "FORS signature";
+  const m = /^layer(\d+)$/.exec(part);
+  return m ? `Layer ${m[1]} (WOTS+ and auth path)` : part;
+}
+
+function slhPartClass(part, res) {
+  if (part === "R") return "p-r";
+  if (part === "fors") return res.fors_ok ? "p-fors" : "p-fault";
+  const m = /^layer(\d+)$/.exec(part);
+  if (!m) return "";
+  const layer = res.layers[Number(m[1])];
+  if (layer && !layer.ok) return "p-fault";
+  return Number(m[1]) % 2 ? "p-layer-b" : "p-layer-a";
+}
+
+// Geometry of the hypertree drawing, in SVG user units.
+const HT = { W: 940, gx0: 100, gx1: 440, treeX: 462, leafX: 722, endX: 932 };
+
+const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const pow2 = (e) => `2${String(e).replace(/\d/g, (c) => SUPERSCRIPT[c])}`;
+
+function nodeX(leaf, level, hp) {
+  const width = HT.gx1 - HT.gx0;
+  const span = 2 ** (hp - level);
+  return HT.gx0 + ((Math.floor(leaf / 2 ** level) + 0.5) * width) / span;
+}
+
+function treeGlyph(g, layer, hp, top, height, pathPts) {
+  const base = top + height;
+  const levelY = (lvl) => base - (lvl * height) / hp;
+  if (hp <= 4) {
+    for (let lvl = 0; lvl < hp; lvl++) {
+      for (let i = 0; i < 2 ** (hp - lvl); i++) {
+        const x = nodeX(i * 2 ** lvl, lvl, hp);
+        const px = nodeX(i * 2 ** lvl, lvl + 1, hp);
+        g.append(svgEl("line", { class: "edge", x1: x, y1: levelY(lvl), x2: px, y2: levelY(lvl + 1) }));
+      }
+    }
+    for (let i = 0; i < 2 ** hp; i++) g.append(svgEl("circle", { class: "leaf", cx: nodeX(i, 0, hp), cy: base, r: 2 }));
+  } else {
+    const mid = (HT.gx0 + HT.gx1) / 2;
+    g.append(svgEl("polygon", { class: "tri", points: `${mid},${top} ${HT.gx0},${base} ${HT.gx1},${base}` }));
+  }
+  for (let lvl = 0; lvl <= hp; lvl++) pathPts.push([nodeX(layer.leaf, lvl, hp), levelY(lvl)]);
+}
+
+function renderHypertree(res) {
+  const { d, hp, k, a } = res.params;
+  const compact = d > 12;
+  const rowH = compact ? 24 : 56;
+  const pad = compact ? 4 : 8;
+  const rootH = 40;
+  const forsH = 56;
+  const msgH = 34;
+  const H = rootH + d * rowH + forsH + msgH;
+  const glyphMid = (HT.gx0 + HT.gx1) / 2;
+  const svg = svgEl("svg", {
+    class: `hypertree${compact ? " compact" : ""}`, viewBox: `0 0 ${HT.W} ${H}`,
+    width: HT.W, height: H, "aria-hidden": "true", focusable: "false",
+  });
+  svg.style.setProperty("--d", String(d));
+  const pts = [];
+  const overlay = []; // drawn above the path
+
+  // message and FORS at the bottom
+  const msgY = H - msgH / 2;
+  const mg = svgEl("g", { class: "msg" });
+  mg.append(
+    svgEl("text", { x: 8, y: msgY + 4, class: "row-label", text: "Message" }),
+    svgEl("text", { x: HT.treeX, y: msgY + 4, class: "row-mono", text: `H_msg → tree ${groupDigits(res.idx_tree)} · leaf ${res.idx_leaf}` }));
+  svg.append(mg);
+  overlay.push(svgEl("circle", { cx: glyphMid, cy: msgY, r: 5, class: "msg-dot" }));
+  pts.push([glyphMid, msgY]);
+
+  const forsTop = H - msgH - forsH + 10;
+  const forsBase = H - msgH - 8;
+  const fg = svgEl("g", { class: `fors${res.fors_ok ? "" : " fault"}`, "data-part": "fors" });
+  if (!res.fors_ok) fg.append(svgEl("rect", { class: "fault-band", x: 0, y: forsTop - 8, width: HT.W, height: forsH - 2 }));
+  const w = (HT.gx1 - HT.gx0) / k;
+  for (let i = 0; i < k; i++) {
+    const x0 = HT.gx0 + i * w + 0.6;
+    const x1 = HT.gx0 + (i + 1) * w - 0.6;
+    fg.append(svgEl("polygon", { class: "tri", points: `${(x0 + x1) / 2},${forsTop} ${x0},${forsBase} ${x1},${forsBase}` }));
+  }
+  fg.append(
+    svgEl("text", { x: 8, y: (forsTop + forsBase) / 2 + 4, class: "row-label", text: "FORS" }),
+    svgEl("text", { x: HT.treeX, y: (forsTop + forsBase) / 2 + 4, class: "row-mono", text: `${k} trees × ${pow2(a)} leaves` }));
+  if (!res.fors_ok) fg.append(svgEl("text", { x: HT.endX, y: (forsTop + forsBase) / 2 + 4, class: "fault-label", "text-anchor": "end", text: "✗ fault located here" }));
+  svg.append(fg);
+  pts.push([glyphMid, forsTop]);
+
+  // layers, layer 0 just above FORS, the top layer under the root
+  for (const layer of res.layers) {
+    const top = rootH + (d - 1 - layer.index) * rowH;
+    const g = svgEl("g", { class: `layer${layer.ok ? "" : " fault"}`, "data-layer": String(layer.index) });
+    if (!layer.ok) g.append(svgEl("rect", { class: "fault-band", x: 0, y: top, width: HT.W, height: rowH }));
+    const ty = top + rowH / 2 + 4;
+    g.append(svgEl("text", { x: 8, y: ty, class: "row-label", text: `Layer ${layer.index}` }));
+    treeGlyph(g, layer, hp, top + pad, rowH - 2 * pad, pts);
+    const leafPt = [nodeX(layer.leaf, 0, hp), top + rowH - pad];
+    const dot = svgEl("circle", { class: "active-leaf", cx: leafPt[0], cy: leafPt[1], r: compact ? 3 : 4 });
+    dot.style.setProperty("--j", String(layer.index));
+    overlay.push(dot);
+    g.append(
+      svgEl("text", { x: HT.treeX, y: ty, class: "row-mono", text: `tree ${groupDigits(layer.tree)}` }),
+      svgEl("text", { x: HT.leafX, y: ty, class: "row-mono", text: `leaf ${layer.leaf}` }));
+    if (!layer.ok) g.append(svgEl("text", { x: HT.endX, y: ty, class: "fault-label", "text-anchor": "end", text: "✗ fault located here" }));
+    svg.append(g);
+  }
+
+  // the root
+  const rootY = rootH / 2;
+  const rg = svgEl("g", { class: `root ${res.valid ? "ok" : "bad"}` });
+  rg.append(
+    svgEl("text", { x: 8, y: rootY + 4, class: "row-label", text: "PK.root" }),
+    svgEl("text", { x: HT.treeX, y: rootY + 4, class: "root-label",
+      text: res.valid ? "✓ recomputed root = PK.root" : "✗ recomputed root ≠ PK.root" }));
+  svg.append(rg);
+  overlay.push(svgEl("circle", { cx: glyphMid, cy: rootY, r: 7, class: `root-dot ${res.valid ? "ok" : "bad"}` }));
+  pts.push([glyphMid, rootY]);
+
+  const path = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  svg.append(svgEl("path", { class: "hpath", d: path, pathLength: 1 }), ...overlay);
+  return svg;
+}
+
+function renderSlhdsa(res) {
+  const box = $("#slhdsa-result");
+  box.textContent = "";
+  const p = res.params;
+  const faulty = res.layers.filter((l) => !l.ok).map((l) => `layer ${l.index}`);
+  if (!res.fors_ok) faulty.unshift("FORS");
+
+  const verdict = el("div", { class: `slh-verdict ${res.valid ? "ok" : "bad"}`, id: "slh-verdict" },
+    el("p", { class: "verdict-big", text: res.valid ? "✓ Valid signature" : "✗ Invalid signature" }),
+    el("p", { text: res.valid
+      ? "Every layer recomputes the next root, up to the public key."
+      : faulty.length
+        ? `Fault located in ${faulty.join(", ")}: from there the recomputed roots no longer reach PK.root.`
+        : "The recomputed root does not match PK.root." }));
+  if (res.flip) {
+    verdict.append(el("p", { class: "flip-note",
+      text: `Flipped one bit of signature byte ${fmtInt(res.flip.offset)} (${res.flip.target === "fors" ? "FORS" : res.flip.target.replace(":", " ")}).` }));
+  }
+
+  const facts = el("dl", { class: "facts" });
+  const add = (t, v) => facts.append(el("dt", { text: t }), el("dd", { text: v }));
+  add("Sign time (liboqs)", fmtMs(res.sign_ms));
+  add("Signature", fmtBytes(res.signature_bytes));
+  add("idx_tree", groupDigits(res.idx_tree));
+  add("idx_leaf", String(res.idx_leaf));
+  add("Leaves per tree", `${pow2(p.hp)} = ${fmtInt(2 ** p.hp)}`);
+
+  const params = el("dl", { class: "params", "aria-label": "Parameters" });
+  for (const [t, v] of [["n", p.n], ["h", p.h], ["d", p.d], ["h′", p.hp], ["a", p.a], ["k", p.k]]) {
+    params.append(el("div", {}, el("dt", { text: t }), el("dd", { text: String(v) })));
+  }
+
+  const runs = el("table", { class: "runs" },
+    el("caption", { text: "Measured in this session (liboqs)" }),
+    el("thead", {}, el("tr", {}, ...["Set", "d", "h′", "Sign", "Size"].map((h) => el("th", { scope: "col", text: h })))));
+  const rb = el("tbody");
+  for (const opt of $$("#slhdsa-alg option")) {
+    const r = lab.slhRuns.get(opt.value);
+    if (!r) continue;
+    rb.append(el("tr", r.algorithm === res.algorithm ? { class: "current" } : {},
+      el("th", { scope: "row", text: r.algorithm.replace("SLH-DSA-", "") }),
+      el("td", { text: String(r.params.d) }), el("td", { text: String(r.params.hp) }),
+      el("td", { text: fmtMs(r.sign_ms) }), el("td", { text: fmtBytes(r.signature_bytes) })));
+  }
+  runs.append(rb);
+
+  const parts = res.layout.map((l) => ({ ...l, label: partLabel(l.part), cls: slhPartClass(l.part, res) }));
+  const layerParts = parts.filter((x) => x.part.startsWith("layer"));
+  const groups = [
+    ...parts.filter((x) => !x.part.startsWith("layer")),
+    ...(layerParts.length
+      ? [{ start: layerParts[0].start, end: layerParts[layerParts.length - 1].end,
+        label: `${layerParts.length} hypertree layers`, cls: "p-layer-a" }]
+      : []),
+  ];
+  const bar = figure(`Signature bytes: R | FORS | ${layerParts.length} layers`,
+    byteBar(parts, { focusable: false, caption: "SLH-DSA signature layout" }), legend(groups));
+
+  const svg = renderHypertree(res);
+  const srList = el("ol", { class: "sr-only", "aria-label": "Hypertree path, bottom to top" },
+    el("li", { text: `FORS: ${res.fors_ok ? "consistent" : "fault located here"}` }),
+    ...res.layers.map((l) => el("li", { text: `Layer ${l.index}: tree ${groupDigits(l.tree)}, leaf ${l.leaf}${l.ok ? "" : ", fault located here"}` })),
+    el("li", { text: res.valid ? "Recomputed root equals PK.root" : "Recomputed root differs from PK.root" }));
+  const treeBox = el("div", { class: "tree-box", tabindex: "0", role: "group",
+    "aria-label": `Hypertree of ${res.algorithm}: ${p.d} layers of trees with 2^${p.hp} leaves` },
+  el("p", { class: "tree-cap", "aria-hidden": "true", text: "Path from the message (bottom) to the public key (top)" }), svg, srList);
+
+  const side = el("div", { class: "slh-side" }, verdict, facts,
+    el("p", { class: "side-h", text: "Parameters (FIPS 205)" }), params, runs);
+  box.append(bar, el("div", { class: "slh-grid" }, treeBox, side));
+
+  // draw the path once, bottom to top (instant under prefers-reduced-motion)
+  void svg.getBoundingClientRect();
+  requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.add("drawn")));
+}
+
+// ------------------------------------------------------------------ PDF anatomy
+
+const KIND_CLASS = { original: "k-original", update: "k-update", signature: "k-signature", appended: "k-appended" };
+
+function anatomyParts(data) {
+  return data.segments.map((s) => ({ ...s, cls: KIND_CLASS[s.kind] || "" }));
+}
+
+function renderAnatomy(box, data, { compact = false } = {}) {
+  box.textContent = "";
+  const parts = anatomyParts(data);
+  const bar = byteBar(parts, { caption: `Byte map of ${DOC_NAMES[data.role] || data.role}` });
+  const list = el("ol", { class: "segments" });
+  for (const p of parts) {
+    list.append(el("li", { class: p.cls, "data-kind": p.kind },
+      el("span", { class: "swatch", "aria-hidden": "true" }),
+      el("span", { class: "lg-label", text: p.label }),
+      el("span", { class: "lg-size", text: `bytes ${fmtInt(p.start)}–${fmtInt(p.end - 1)}` })));
+  }
+  if (compact) {
+    box.append(el("p", { class: "map-h", text: `File layout · ${fmtBytes(data.size)}` }), bar, list);
+    return;
+  }
+  const appended = parts.some((p) => p.kind === "appended");
+  const note = appended
+    ? el("p", { class: "anatomy-note bad", text: "Bytes after the signature update are not explained by the signature. The verifier rejects them: MODIFIED AFTER SIGNING." })
+    : el("p", { class: "anatomy-note", text: parts.length > 1
+      ? "Nothing follows the signature update."
+      : "No signature update: this file is not signed." });
+  box.append(figure(`${DOC_NAMES[data.role] || data.role} · ${fmtBytes(data.size)}`, bar, list), note);
+}
+
+async function showAnatomy() {
+  const role = $("#anatomy-doc").value;
+  if (!role) return;
+  await labRun($("#panel-anatomy"), async () => {
+    renderAnatomy($("#anatomy-result"), await api("GET", `/api/anatomy/${role}`));
+  });
+}
+
+let preferredDoc = null;
+
+async function refreshAnatomyDocs() {
+  const select = $("#anatomy-doc");
+  let docs = {};
+  try {
+    docs = (await api("GET", "/api/state")).documents;
+  } catch (err) {
+    $("#panel-anatomy > .error").textContent = err.message;
+    return;
+  }
+  const roles = ANATOMY_ROLES.filter((r) => docs[r]);
+  const keep = select.value;
+  select.textContent = "";
+  for (const r of roles) select.append(el("option", { value: r, text: DOC_NAMES[r] }));
+  select.value = roles.includes(preferredDoc) ? preferredDoc : roles.includes(keep) ? keep : roles[roles.length > 1 ? 1 : 0] || "";
+  preferredDoc = null;
+  if (!roles.length) {
+    $("#anatomy-result").textContent = "";
+    $("#anatomy-result").append(el("p", { class: "lab-empty", text: "Create the sample contract in the live demo first." }));
+    setLabBusy($("#panel-anatomy"), false);
+    $("#anatomy-form button").disabled = true;
+    select.disabled = true;
+    return;
+  }
+  await showAnatomy();
+}
+
+// Compact byte map in the live demo's verification report; refetched only when the file changes.
+async function showFileMap(box, role, version) {
+  const key = `${role}:${version}`;
+  if (lab.mapKeys.get(box) === key) return;
+  lab.mapKeys.set(box, key);
+  try {
+    const data = await api("GET", `/api/anatomy/${role}`);
+    if (lab.mapKeys.get(box) === key) renderAnatomy(box, data, { compact: true });
+  } catch (_) {
+    if (lab.mapKeys.get(box) === key) box.textContent = "";
+  }
+}
+
+// Called by app.js when the Inside view is opened; `doc` is the document shown in the demo.
+function insideShown(doc) {
+  preferredDoc = doc || null;
+  const selected = $(".lab-tabs [aria-selected=true]");
+  if (selected && selected.id === "tab-anatomy") refreshAnatomyDocs();
+}
+
+// ------------------------------------------------------------------ wiring
+
+(function initLab() {
+  for (const tab of $$(".lab-tabs [role=tab]")) {
+    tab.addEventListener("click", () => selectLabTab(tab));
+    tab.addEventListener("keydown", onLabTabKey);
+  }
+  const submit = (id, fn) => $(id).addEventListener("submit", (e) => { e.preventDefault(); fn(); });
+  submit("#mldsa-form", runMldsa);
+  submit("#slhdsa-form", runSlhdsa);
+  submit("#anatomy-form", showAnatomy);
+  $("#slhdsa-alg").addEventListener("change", () => fillFlipOptions());
+  $("#anatomy-doc").addEventListener("change", showAnatomy);
+  fillFlipOptions();
+})();

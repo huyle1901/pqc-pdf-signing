@@ -24,6 +24,7 @@
     <nav class="views" aria-label="Views">
       <button type="button" class="view-tab" data-view="demo" aria-pressed="true">Live demo</button>
       <button type="button" class="view-tab" data-view="compare" aria-pressed="false">Compare algorithms</button>
+      <button type="button" class="view-tab" data-view="inside" aria-pressed="false">Inside the algorithm</button>
       <button type="button" class="quiet" id="reset">Start over</button>
     </nav>
   </header>
@@ -96,6 +97,25 @@
           </div>
           <p class="error" role="alert"></p>
         </li>
+
+        <li class="step" data-step="scenes">
+          <h2>Two newer attacks</h2>
+          <div class="scene">
+            <p>Mallory appends a revision that shows 9,000,000 and leaves the signed bytes untouched.</p>
+            <div class="actions">
+              <button type="button" class="danger" data-action="shadow">Shadow update as Mallory</button>
+            </div>
+            <p class="hint" id="shadow-hint" hidden>Needs the sample contract: this document has no 1,000,000 amount to rewrite.</p>
+          </div>
+          <div class="scene">
+            <p>A glitch flips one byte while an SLH-DSA signature is computed. The signer checks its own signature before writing the PDF.</p>
+            <div class="actions">
+              <button type="button" class="danger" data-action="fault">Inject a signing fault</button>
+            </div>
+            <div class="fault-result" id="fault-result" role="status" hidden></div>
+          </div>
+          <p class="error" role="alert"></p>
+        </li>
       </ol>
 
       <div class="trust" aria-live="polite">
@@ -110,9 +130,10 @@
       <div class="doc-bar">
       <div class="doc-tabs" role="tablist" aria-label="Document versions">
         <button type="button" role="tab" data-doc="original" aria-selected="true" disabled>Original</button>
-        <button type="button" role="tab" data-doc="signed" aria-selected="false" disabled>Signed by Alice</button>
-        <button type="button" role="tab" data-doc="tampered" aria-selected="false" disabled>Edited by Mallory</button>
-        <button type="button" role="tab" data-doc="forged" aria-selected="false" disabled>Forged by Mallory</button>
+        <button type="button" role="tab" data-doc="signed" aria-selected="false" disabled>Signed<span class="tab-long"> by Alice</span></button>
+        <button type="button" role="tab" data-doc="tampered" aria-selected="false" disabled>Edited<span class="tab-long"> by Mallory</span></button>
+        <button type="button" role="tab" data-doc="forged" aria-selected="false" disabled>Forged<span class="tab-long"> by Mallory</span></button>
+        <button type="button" role="tab" data-doc="shadowed" aria-selected="false" disabled>Shadow<span class="tab-long"> update</span></button>
       </div>
       <div class="doc-mode" role="group" aria-label="Preview">
         <button type="button" data-mode="text" aria-pressed="true">Page text</button>
@@ -146,6 +167,7 @@
         <p class="verdict" id="verdict"></p>
         <p class="verdict-detail" id="verdict-detail"></p>
         <ul class="checklist" id="verify-checks" aria-label="Verification checks"></ul>
+        <div class="file-map" id="verify-map" hidden></div>
         <dl class="facts" id="verify-facts"></dl>
       </section>
 
@@ -187,6 +209,89 @@
     </div>
   </main>
 
+  <main id="view-inside" class="inside" hidden>
+    <div class="inside-head">
+      <h2>Inside the algorithm</h2>
+      <p>Each view signs for real on this machine and draws only what that run returned.</p>
+    </div>
+    <div class="lab-tabs" role="tablist" aria-label="Inside the algorithm">
+      <button type="button" role="tab" id="tab-mldsa" aria-controls="panel-mldsa" aria-selected="true" tabindex="0">ML-DSA lab <span class="tab-sub">FIPS 204 · signing loop</span></button>
+      <button type="button" role="tab" id="tab-slhdsa" aria-controls="panel-slhdsa" aria-selected="false" tabindex="-1">SLH-DSA lab <span class="tab-sub">FIPS 205 · hypertree</span></button>
+      <button type="button" role="tab" id="tab-anatomy" aria-controls="panel-anatomy" aria-selected="false" tabindex="-1">PDF anatomy <span class="tab-sub">bytes of the file</span></button>
+    </div>
+
+    <section class="lab" id="panel-mldsa" role="tabpanel" aria-labelledby="tab-mldsa" aria-busy="false">
+      <form class="lab-bar" id="mldsa-form">
+        <div class="ctl">
+          <label for="mldsa-alg">Parameter set</label>
+          <select id="mldsa-alg">
+            <option value="ML-DSA-44">ML-DSA-44</option>
+            <option value="ML-DSA-65" selected>ML-DSA-65</option>
+            <option value="ML-DSA-87">ML-DSA-87</option>
+          </select>
+        </div>
+        <div class="ctl grow">
+          <label for="mldsa-msg">Message</label>
+          <input id="mldsa-msg" type="text" maxlength="1024" value="Alice pays Bob 1,000,000 VND" autocomplete="off" spellcheck="false">
+        </div>
+        <button type="submit" class="primary">Sign with the reference implementation</button>
+      </form>
+      <p class="error" role="alert"></p>
+      <p class="lab-intro">ML-DSA signs by trial (FIPS 204, Algorithm 7). Each attempt masks the secret key with fresh randomness and is kept only if four checks pass; otherwise it is thrown away so the signature leaks nothing. The instrumented reference implementation replays every attempt, then liboqs verifies the result.</p>
+      <div class="lab-result" id="mldsa-result" aria-live="polite">
+        <p class="lab-empty">Sign a message to see every attempt of the signing loop.</p>
+      </div>
+    </section>
+
+    <section class="lab" id="panel-slhdsa" role="tabpanel" aria-labelledby="tab-slhdsa" aria-busy="false" hidden>
+      <form class="lab-bar" id="slhdsa-form">
+        <div class="ctl">
+          <label for="slhdsa-alg">Parameter set</label>
+          <select id="slhdsa-alg">
+            <option value="SLH-DSA-SHA2-128s">SLH-DSA-SHA2-128s</option>
+            <option value="SLH-DSA-SHA2-128f" selected>SLH-DSA-SHA2-128f</option>
+            <option value="SLH-DSA-SHAKE-128s">SLH-DSA-SHAKE-128s</option>
+            <option value="SLH-DSA-SHAKE-128f">SLH-DSA-SHAKE-128f</option>
+            <option value="SLH-DSA-SHA2-192f">SLH-DSA-SHA2-192f</option>
+            <option value="SLH-DSA-SHA2-256s">SLH-DSA-SHA2-256s</option>
+            <option value="SLH-DSA-SHA2-256f">SLH-DSA-SHA2-256f</option>
+          </select>
+        </div>
+        <div class="ctl grow">
+          <label for="slhdsa-msg">Message</label>
+          <input id="slhdsa-msg" type="text" maxlength="1024" value="Alice pays Bob 1,000,000 VND" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="ctl">
+          <label for="slhdsa-flip">Fault</label>
+          <select id="slhdsa-flip"></select>
+        </div>
+        <button type="submit" class="primary">Sign with liboqs and trace</button>
+      </form>
+      <p class="error" role="alert"></p>
+      <p class="lab-intro">An SLH-DSA signature is a path (FIPS 205). The message selects a FORS key; a leaf of a layer-0 tree signs it, each tree's root is signed by a leaf of the tree above, and d layers later the path reaches the public root. liboqs signs; the path is recomputed from the signature bytes.</p>
+      <div class="lab-result" id="slhdsa-result" aria-live="polite">
+        <p class="lab-empty">Sign a message to trace its path up the hypertree. Pick a fault to flip one byte of the signature.</p>
+      </div>
+    </section>
+
+    <section class="lab" id="panel-anatomy" role="tabpanel" aria-labelledby="tab-anatomy" aria-busy="false" hidden>
+      <form class="lab-bar" id="anatomy-form">
+        <div class="ctl">
+          <label for="anatomy-doc">Document</label>
+          <select id="anatomy-doc"></select>
+        </div>
+        <button type="submit" class="secondary">Show bytes</button>
+      </form>
+      <p class="error" role="alert"></p>
+      <p class="lab-intro">Signing never rewrites the PDF: it appends one canonical update after the original bytes. Verification rebuilds that update from the signed fields and requires every byte after the signed content to match it.</p>
+      <div class="lab-result" id="anatomy-result" aria-live="polite">
+        <p class="lab-empty">Create the sample contract in the live demo first.</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/lab.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -1,8 +1,6 @@
 // PQC Notary — front-end for the live demo. No dependencies, no external requests.
+// Shared helpers ($, el, api, fmtBytes, DOC_NAMES, byteBar …) live in common.js.
 "use strict";
-
-const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 const STATUS_SUB = {
   VALID: "Signed by a trusted key",
@@ -10,12 +8,6 @@ const STATUS_SUB = {
   UNTRUSTED_SIGNER: "Valid math, unknown signer",
   MODIFIED_AFTER_SIGNING: "Data added after signing",
   NOT_SIGNED: "No signature found",
-};
-const DOC_NAMES = {
-  original: "Original",
-  signed: "Signed by Alice",
-  tampered: "Edited by Mallory",
-  forged: "Forged by Mallory",
 };
 const FAMILY_NAMES = {
   classical: "Classical",
@@ -40,51 +32,7 @@ const ui = {
   busy: false,
 };
 
-// ------------------------------------------------------------------ formatting
-
-// Exact bytes below 1 MB (matches the FIPS tables, e.g. 17,088 B); decimal MB above.
-function fmtBytes(n) {
-  if (n == null) return "–";
-  if (n < 1e6) return `${n.toLocaleString("en-US")} B`;
-  return `${(n / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 })} MB`;
-}
-
-function fmtMs(ms) {
-  if (ms == null) return "–";
-  if (ms < 1) return `${ms.toFixed(3)} ms`;
-  if (ms < 100) return `${ms.toFixed(2)} ms`;
-  return `${Math.round(ms).toLocaleString("en-US")} ms`;
-}
-
-function el(tag, attrs = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") node.className = v;
-    else if (k === "text") node.textContent = v;
-    else node.setAttribute(k, v);
-  }
-  for (const c of children) node.append(c);
-  return node;
-}
-
-// ------------------------------------------------------------------ API
-
-async function api(method, path, body) {
-  const opts = { method, headers: {} };
-  if (body instanceof FormData) opts.body = body;
-  else if (body !== undefined) {
-    opts.headers["Content-Type"] = "application/json";
-    opts.body = JSON.stringify(body);
-  }
-  const res = await fetch(path, opts);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`);
-    err.status = res.status;
-    throw err;
-  }
-  return data;
-}
+// ------------------------------------------------------------------ busy state
 
 function setBusy(busy) {
   ui.busy = busy;
@@ -113,8 +61,7 @@ async function run(stepName, fn) {
 function revealCurrentStep() {
   const step = $(".step.current") || $(".step:not(.done)");
   if (!step) return;
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  step.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  step.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
 }
 
 function clearErrors() {
@@ -160,6 +107,14 @@ const actions = {
     $("#last-action").textContent = res.detail;
     ui.currentDoc = "forged";
   },
+  async shadow() {
+    const res = await api("POST", "/api/shadow");
+    $("#last-action").textContent = `${res.detail} Now verify it as Bob (step 4).`;
+    ui.currentDoc = "shadowed";
+  },
+  async fault() {
+    renderFaultResult(await api("POST", "/api/fault"));
+  },
 };
 
 async function upload(file) {
@@ -194,6 +149,7 @@ function stepState(name, st) {
     verify: has(ui.currentDoc),
     tamper: has("signed"),
     forge: has("signed"),
+    scenes: has("signed"),
   }[name];
   const doneMap = {
     contract: done.includes("contract"),
@@ -202,6 +158,7 @@ function stepState(name, st) {
     verify: done.includes("verify"),
     tamper: done.includes("tamper"),
     forge: done.includes("forge"),
+    scenes: done.includes("shadow"),
   };
   return { enabled, done: doneMap[name] };
 }
@@ -228,6 +185,13 @@ function renderSteps(st) {
     if (isCurrent) currentAssigned = true;
     for (const b of $$("button", li)) b.disabled = ui.busy || !enabled;
   }
+  // the shadow scene rewrites the demo amount, so it needs the sample contract
+  const shadowOk = Boolean(st && st.scenes && st.scenes.shadow);
+  const signed = Boolean(st && st.documents.signed);
+  if (signed && !shadowOk) $("[data-action=shadow]").disabled = true;
+  $("#shadow-hint").hidden = !signed || shadowOk;
+  if (!signed) renderFaultResult(null); // a new contract starts the attack scenes afresh
+
   const fileLabel = $("label.file-button");
   fileLabel.classList.toggle("disabled", ui.busy);
   $("#upload").disabled = ui.busy;
@@ -377,6 +341,9 @@ function renderReport(st) {
     verdict.textContent = v.label;
     $("#verdict-detail").textContent = v.detail.charAt(0).toUpperCase() + v.detail.slice(1) + ".";
     renderChecks(v);
+    const doc = st.documents[v.document];
+    $("#verify-map").hidden = !doc;
+    if (doc) showFileMap($("#verify-map"), v.document, `${doc.bytes}-${st.steps_done.join(".")}`);
     const dl = $("#verify-facts");
     dl.textContent = "";
     fact(dl, "Document", DOC_NAMES[v.document]);
@@ -451,6 +418,24 @@ function renderSizeCompare(s) {
   }
 }
 
+function renderFaultResult(res) {
+  const box = $("#fault-result");
+  box.textContent = "";
+  box.hidden = !res;
+  if (!res) return;
+  const layer = res.target.startsWith("layer:") ? `hypertree layer ${res.target.slice(6)}` : res.target;
+  box.dataset.caught = String(res.caught);
+  box.title = res.detail;
+  box.append(
+    el("p", { class: "fault-title" },
+      el("span", { class: "mark", "aria-hidden": "true", text: res.caught ? "✓" : "✗" }),
+      res.caught ? "Caught by verify-after-sign" : "Not caught: the faulty signature was released"),
+    el("p", { class: "fault-line", text: `${res.algorithm}: 1 byte flipped in ${layer}, signature byte ${fmtInt(res.offset)}.` }),
+    el("p", { class: `fault-out ${res.written ? "bad" : "ok"}`,
+      text: res.written ? "A file was written with the faulty signature." : "No file written: the faulty signature never left the signer." })
+  );
+}
+
 // ------------------------------------------------------------------ compare view
 
 function renderCompare() {
@@ -498,6 +483,8 @@ function switchView(view) {
   for (const b of $$(".view-tab")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
   $("#view-demo").hidden = view !== "demo";
   $("#view-compare").hidden = view !== "compare";
+  $("#view-inside").hidden = view !== "inside";
+  if (view === "inside") insideShown(ui.currentDoc);
   document.body.classList.toggle("demo-mode", view === "demo");
 }
 
