@@ -18,6 +18,7 @@ from pypdf.errors import PyPdfError
 from pqc_sign.algorithms import ALGORITHMS
 from pqc_sign.crypto_wrapper import UnifiedSigner
 from pqc_sign.web import session as session_mod
+from pqc_sign.web.limits import BodyLimit
 from pqc_sign.web.session import ROLES, DemoSession, StepError, UploadTooLarge
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -63,6 +64,16 @@ def _algorithm_rows() -> list[dict]:
     return rows
 
 
+def _body_limit(method: str, path: str) -> tuple[int, str] | None:
+    """Body-size rule for POST routes: uploads get the file limit, other API calls 64 KiB."""
+    if method != "POST" or not path.startswith("/api/"):
+        return None
+    if path == "/api/upload":
+        mb = session_mod.MAX_UPLOAD_BYTES // (1024 * 1024)
+        return session_mod.MAX_UPLOAD_BYTES + 64 * 1024, f"file too large: limit is {mb} MB"
+    return MAX_JSON_BODY_BYTES, f"request too large: limit is {MAX_JSON_BODY_BYTES // 1024} KiB"
+
+
 def create_app(workdir: Path | None = None) -> FastAPI:
     workdir = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="pqc-notary-"))
     session = DemoSession(workdir)
@@ -77,27 +88,6 @@ def create_app(workdir: Path | None = None) -> FastAPI:
         if request.method != "GET" and origin:
             if urlparse(origin).netloc != request.headers.get("host", ""):
                 return JSONResponse({"error": "cross-origin request refused"}, status_code=403)
-        # One body-size rule for every POST: uploads get the file limit, everything else a
-        # small JSON limit. The declared length is refused first; undeclared (chunked) bodies
-        # are counted while they are read.
-        if request.method == "POST" and request.url.path.startswith("/api/"):
-            if request.url.path == "/api/upload":
-                limit = session_mod.MAX_UPLOAD_BYTES + 64 * 1024
-                mb = session_mod.MAX_UPLOAD_BYTES // (1024 * 1024)
-                message = f"file too large: limit is {mb} MB"
-            else:
-                limit = MAX_JSON_BODY_BYTES
-                message = f"request too large: limit is {MAX_JSON_BODY_BYTES // 1024} KiB"
-            declared = request.headers.get("content-length", "")
-            if declared.isdigit() and int(declared) > limit:
-                return JSONResponse({"error": message}, 413)
-            if not declared and request.url.path != "/api/upload":
-                body = b""
-                async for chunk in request.stream():
-                    body += chunk
-                    if len(body) > limit:
-                        return JSONResponse({"error": message}, 413)
-                request._body = body  # noqa: SLF001 — replayed to the route by Starlette
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
             # always revalidate: after an update the browser must not run a stale app.js
@@ -224,4 +214,5 @@ def create_app(workdir: Path | None = None) -> FastAPI:
         )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.add_middleware(BodyLimit, rule=_body_limit)
     return app

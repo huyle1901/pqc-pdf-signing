@@ -295,3 +295,24 @@ def test_undeclared_chunked_bodies_are_counted_and_replayed(client):
 
 def test_state_reports_shadow_scene(client):
     assert client.get("/api/state").json()["scenes"] == {"shadow": False}
+
+
+def test_chunked_oversize_upload_refused_413(client, monkeypatch):
+    import pqc_sign.web.session as mod
+
+    monkeypatch.setattr(mod, "MAX_UPLOAD_BYTES", 1000)
+
+    def body():
+        for _ in range(100):
+            yield b"x" * 1024
+
+    r = client.post(
+        "/api/upload", content=body(), headers={"Content-Type": "multipart/form-data; boundary=x"}
+    )
+    assert r.status_code == 413 and "too large" in r.json()["error"]
+
+
+def test_normal_upload_still_works_after_limit_change(client, tmp_path):
+    pdf = make_synthetic_pdf(tmp_path / "n.pdf", 200_000).read_bytes()
+    r = client.post("/api/upload", files={"file": ("n.pdf", pdf, "application/pdf")})
+    assert r.status_code == 200
