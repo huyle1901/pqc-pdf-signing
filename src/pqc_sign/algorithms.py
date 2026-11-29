@@ -30,11 +30,13 @@ class AlgorithmSpec:
             return "classical"
         if self.family == "hybrid":
             return "hybrid"
-        return "liboqs"
+        if self.family in ("ml-dsa", "slh-dsa"):
+            return "liboqs"
+        raise ValueError(f"unknown algorithm family {self.family!r}")
 
     @property
     def is_liboqs(self) -> bool:
-        return self.family in ("ml-dsa", "slh-dsa")
+        return self.kind == "liboqs"
 
 
 A = AlgorithmSpec

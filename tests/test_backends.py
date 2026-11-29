@@ -6,6 +6,7 @@ import dataclasses
 import pytest
 
 from pqc_sign.algorithms import ALGORITHMS, get_algorithm
+from pqc_sign.backends import pack_parts, unpack_parts
 from pqc_sign.backends.oqs import OqsBackend
 from pqc_sign.crypto_wrapper import UnifiedSigner
 from pqc_sign.fixtures import make_contract_pdf
@@ -94,3 +95,30 @@ def test_backend_kind_mapping(spec):
 def test_composite_kind_from_backend_id():
     spec = dataclasses.replace(get_algorithm("ML-DSA-44"), backend_id="composite:ML-DSA-44-X")
     assert spec.kind == "composite"
+
+
+def test_verify_never_raises_on_non_bytes_input(liboqs_verify_forbidden):
+    for name in ("ML-DSA-44", "ECDSA-P256", "Hybrid-ECDSA-P256+ML-DSA-44"):
+        with UnifiedSigner(name) as s:
+            kp = s.generate_keypair()
+            sig = s.sign(b"msg")
+            assert s.verify(b"msg", None, kp.public_key) is False
+            assert s.verify(b"msg", sig, None) is False
+            assert s.verify(b"msg", "text", kp.public_key) is False
+
+
+def test_hybrid_component_lengths_never_reach_liboqs(monkeypatch):
+    with UnifiedSigner("Hybrid-ECDSA-P256+ML-DSA-44") as s:
+        kp = s.generate_keypair()
+        sig = s.sign(b"msg")
+        assert s.verify(b"msg", sig, kp.public_key) is True
+        ml_sig, ec_sig = unpack_parts(sig, 2)
+        ml_pk, ec_pk = unpack_parts(kp.public_key, 2)
+
+        def boom(self, *args, **kwargs):
+            raise AssertionError("liboqs verify must not be reached with a malformed input")
+
+        monkeypatch.setattr(OqsBackend, "verify_unchecked", boom)
+        assert s.verify(b"msg", pack_parts(ml_sig[:-1], ec_sig), kp.public_key) is False
+        assert s.verify(b"msg", sig, pack_parts(ml_pk[:-1], ec_pk)) is False
+        assert s.verify(b"msg", sig, pack_parts(ml_pk + b"\x00", ec_pk)) is False

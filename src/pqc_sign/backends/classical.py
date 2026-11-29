@@ -10,28 +10,30 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 
 from pqc_sign.algorithms import AlgorithmSpec
 
-# DER ECDSA-Sig-Value = SEQUENCE { r INTEGER, s INTEGER }: at most 2 * (n + 1 + 2) + 4 + 1 bytes
-# for an n-byte order, so 72 for P-256 and 104 for P-384; the length varies from signature to
-# signature, hence an upper bound rather than an exact length.
+# DER ECDSA-Sig-Value = SEQUENCE { r INTEGER, s INTEGER } for an n-byte group order: at most
+# 2 (SEQUENCE header) + 2 * (2 (INTEGER header) + n + 1 (sign padding)) = 2 * (n + 3) + 2 bytes,
+# i.e. 72 for P-256 and 104 for P-384. The length varies from signature to signature, hence an
+# upper bound rather than an exact length.
 _ECDSA_MAX_SIG = {"p256": 72, "p384": 104}
 
 
 class ClassicalBackend:
+    """Classical backend; ``well_formed`` ignores the public key (DER is parsed on verify)."""
+
     def __init__(self, spec: AlgorithmSpec):
         self.spec = spec
-        kind, param, digest = spec.backend_id.split("-")[0], spec.backend_id.split("-")[1], None
+        kind, param = spec.backend_id.split("-")[:2]
         self._kind = kind
         if kind == "rsa":
             self._bits = int(param)
-            digest = hashes.SHA256()
+            self._hash = hashes.SHA256()
             self._padding = padding.PSS(
                 mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.DIGEST_LENGTH
             )
         else:
             self._curve = {"p256": ec.SECP256R1(), "p384": ec.SECP384R1()}[param]
             self._max_sig = _ECDSA_MAX_SIG[param]
-            digest = hashes.SHA256() if param == "p256" else hashes.SHA384()
-        self._hash = digest
+            self._hash = hashes.SHA256() if param == "p256" else hashes.SHA384()
         self._sk: Any = None
         self._pk_cache: tuple[bytes, Any] | None = None
 
@@ -80,7 +82,8 @@ class ClassicalBackend:
         return self._sk.sign(message, ec.ECDSA(self._hash))
 
     def well_formed(self, signature: bytes, public_key: bytes) -> bool:
-        # The DER public key is parsed (and type-checked) by ``cryptography`` in verify_unchecked.
+        # Signature shape only: the DER public key is parsed (and type-checked) by
+        # ``cryptography`` in verify_unchecked, not here.
         if self._kind == "rsa":
             return len(signature) == self._bits // 8
         return 0 < len(signature) <= self._max_sig

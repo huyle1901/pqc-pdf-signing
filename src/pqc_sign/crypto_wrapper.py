@@ -87,9 +87,9 @@ class UnifiedSigner:
 
     def verify(self, message: bytes, signature: bytes, public_key: bytes) -> bool:
         """Structural check, then cryptographic check; never raises for bad input."""
-        if not self._backend.well_formed(signature, public_key):
-            return False
         try:
+            if not self._backend.well_formed(signature, public_key):
+                return False
             return self._backend.verify_unchecked(message, signature, public_key)
         except (ValueError, TypeError, RuntimeError, InvalidSignature, UnsupportedAlgorithm):
             return False

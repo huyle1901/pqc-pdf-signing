@@ -45,7 +45,13 @@ class Backend(Protocol):
     def sign(self, message: bytes) -> bytes: ...
 
     def well_formed(self, signature: bytes, public_key: bytes) -> bool:
-        """Structural check only (lengths, framing); never raises, never touches crypto."""
+        """Structural check only (lengths, framing); never touches crypto.
+
+        Returns ``False`` for a wrong shape; a composite backend may instead let ``ValueError``
+        from unparseable framing propagate. ``UnifiedSigner.verify`` is the only place that maps
+        such exceptions to ``False``. Classical backends ignore ``public_key`` here (DER parsing
+        happens in ``verify_unchecked``).
+        """
         ...
 
     def verify_unchecked(self, message: bytes, signature: bytes, public_key: bytes) -> bool:

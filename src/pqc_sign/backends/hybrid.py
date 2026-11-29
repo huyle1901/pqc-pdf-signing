@@ -43,14 +43,13 @@ class HybridBackend:
         return pack_parts(self._ml.sign(m), self._ec.sign(m))
 
     def well_formed(self, signature: bytes, public_key: bytes) -> bool:
-        try:
-            ml_pk, ec_pk = unpack_parts(public_key, 2)
-            ml_sig, ec_sig = unpack_parts(signature, 2)
-        except ValueError:
-            return False
+        # Framing errors raise ValueError; UnifiedSigner.verify maps them to False.
+        ml_pk, ec_pk = unpack_parts(public_key, 2)
+        ml_sig, ec_sig = unpack_parts(signature, 2)
         return self._ml.well_formed(ml_sig, ml_pk) and self._ec.well_formed(ec_sig, ec_pk)
 
     def verify_unchecked(self, message: bytes, signature: bytes, public_key: bytes) -> bool:
+        # Only called after well_formed accepted the framing.
         ml_pk, ec_pk = unpack_parts(public_key, 2)
         ml_sig, ec_sig = unpack_parts(signature, 2)
         m = HYBRID_LABEL + message
