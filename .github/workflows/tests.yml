@@ -41,6 +41,8 @@ jobs:
 
       - name: Tests
         run: uv run pytest -q
+        env:
+          HYPOTHESIS_PROFILE: ci
 
       - name: Benchmark smoke run (quick profile)
         run: uv run pqc-pdf bench --profile quick --out /tmp/results
