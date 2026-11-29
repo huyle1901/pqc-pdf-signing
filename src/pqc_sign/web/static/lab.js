@@ -250,60 +250,100 @@ function slhPartClass(part, res) {
 }
 
 // Geometry of the hypertree drawing, in SVG user units.
-const HT = { W: 940, gx0: 100, gx1: 440, treeX: 462, leafX: 722, endX: 932 };
+// Hypertree drawing: 1 unit = 1 CSS pixel. Wide layout: one text line per row, labels right of the
+// glyphs, scaled down a little in a narrower box. Below WIDE_MIN the container cannot hold a row on
+// one line, so labels stack on the left and the glyphs move to a column on the right.
+const WIDE_MIN = 736;
+const LINE_H = 18;
+
+function hypertreeLayout(avail) {
+  if (avail >= WIDE_MIN) {
+    return { W: 940, gx0: 100, gx1: 440, treeX: 462, leafX: 722, endX: 932, stacked: false };
+  }
+  const gw = Math.min(110, Math.round(avail * 0.32));
+  return { W: avail, gx0: avail - 8 - gw, gx1: avail - 8, stacked: true };
+}
 
 const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 const pow2 = (e) => `2${String(e).replace(/\d/g, (c) => SUPERSCRIPT[c])}`;
 
-function nodeX(leaf, level, hp) {
-  const width = HT.gx1 - HT.gx0;
+function nodeX(leaf, level, hp, L) {
+  const width = L.gx1 - L.gx0;
   const span = 2 ** (hp - level);
-  return HT.gx0 + ((Math.floor(leaf / 2 ** level) + 0.5) * width) / span;
+  return L.gx0 + ((Math.floor(leaf / 2 ** level) + 0.5) * width) / span;
 }
 
-function treeGlyph(g, layer, hp, top, height, pathPts) {
+function treeGlyph(g, layer, hp, top, height, pathPts, L) {
   const base = top + height;
   const levelY = (lvl) => base - (lvl * height) / hp;
   if (hp <= 4) {
     for (let lvl = 0; lvl < hp; lvl++) {
       for (let i = 0; i < 2 ** (hp - lvl); i++) {
-        const x = nodeX(i * 2 ** lvl, lvl, hp);
-        const px = nodeX(i * 2 ** lvl, lvl + 1, hp);
+        const x = nodeX(i * 2 ** lvl, lvl, hp, L);
+        const px = nodeX(i * 2 ** lvl, lvl + 1, hp, L);
         g.append(svgEl("line", { class: "edge", x1: x, y1: levelY(lvl), x2: px, y2: levelY(lvl + 1) }));
       }
     }
-    for (let i = 0; i < 2 ** hp; i++) g.append(svgEl("circle", { class: "leaf", cx: nodeX(i, 0, hp), cy: base, r: 2 }));
+    for (let i = 0; i < 2 ** hp; i++) g.append(svgEl("circle", { class: "leaf", cx: nodeX(i, 0, hp, L), cy: base, r: 2 }));
   } else {
-    const mid = (HT.gx0 + HT.gx1) / 2;
-    g.append(svgEl("polygon", { class: "tri", points: `${mid},${top} ${HT.gx0},${base} ${HT.gx1},${base}` }));
+    const mid = (L.gx0 + L.gx1) / 2;
+    g.append(svgEl("polygon", { class: "tri", points: `${mid},${top} ${L.gx0},${base} ${L.gx1},${base}` }));
   }
-  for (let lvl = 0; lvl <= hp; lvl++) pathPts.push([nodeX(layer.leaf, lvl, hp), levelY(lvl)]);
+  for (let lvl = 0; lvl <= hp; lvl++) pathPts.push([nodeX(layer.leaf, lvl, hp, L), levelY(lvl)]);
 }
 
-function renderHypertree(res) {
+// Texts of one row: a label, value parts and an optional fault flag. Wide: one line, parts in
+// columns ("tree"/"leaf"), flag at the right edge. Stacked: one line each under the label, short
+// flag beside it. A part's text may be an array: joined by spaces when wide, one line each when stacked.
+function rowTexts(L, top, rowH, { label, parts, fault }) {
+  const out = [];
+  if (!L.stacked) {
+    const y = top + rowH / 2 + 4;
+    out.push(svgEl("text", { x: 8, y, class: "row-label", text: label }));
+    for (const part of parts) {
+      const text = [].concat(part.text).join(" ");
+      out.push(svgEl("text", { x: part.col === "leaf" ? L.leafX : L.treeX, y, class: part.cls || "row-mono", text }));
+    }
+    if (fault) out.push(svgEl("text", { x: L.endX, y, class: "fault-label", "text-anchor": "end", text: "✗ fault located here" }));
+    return out;
+  }
+  const lines = [{ text: label, cls: "row-label" }];
+  for (const part of parts) {
+    for (const text of [].concat(part.text)) lines.push({ text, cls: part.cls || "row-mono" });
+  }
+  lines.forEach((line, i) => {
+    const y = top + rowH / 2 + (i - (lines.length - 1) / 2) * LINE_H + 4;
+    out.push(svgEl("text", { x: 8, y, class: line.cls, text: line.text }));
+    if (i === 0 && fault) out.push(svgEl("text", { x: 84, y, class: "fault-label", text: "✗ fault" }));
+  });
+  return out;
+}
+
+function renderHypertree(res, avail) {
   const { d, hp, k, a } = res.params;
+  const L = hypertreeLayout(avail);
   const compact = d > 12;
-  const rowH = compact ? 24 : 56;
+  const rowH = L.stacked ? 3 * LINE_H + 6 : compact ? 24 : 56;
   const pad = compact ? 4 : 8;
-  const rootH = 40;
-  const forsH = 56;
-  const msgH = 34;
+  const rootH = L.stacked ? 3 * LINE_H + 10 : 40;
+  const forsH = L.stacked ? 3 * LINE_H + 24 : 56;
+  const msgH = L.stacked ? 3 * LINE_H + 10 : 34;
   const H = rootH + d * rowH + forsH + msgH;
-  const glyphMid = (HT.gx0 + HT.gx1) / 2;
+  const glyphMid = (L.gx0 + L.gx1) / 2;
   const svg = svgEl("svg", {
-    class: `hypertree${compact ? " compact" : ""}`, viewBox: `0 0 ${HT.W} ${H}`,
-    width: HT.W, height: H, "aria-hidden": "true", focusable: "false",
+    class: `hypertree${compact ? " compact" : ""}${L.stacked ? " stacked" : ""}`, viewBox: `0 0 ${L.W} ${H}`,
+    width: L.W, height: H, "aria-hidden": "true", focusable: "false",
   });
   svg.style.setProperty("--d", String(d));
   const pts = [];
   const overlay = []; // drawn above the path
 
   // message and FORS at the bottom
-  const msgY = H - msgH / 2;
+  const msgTop = H - msgH;
+  const msgY = msgTop + msgH / 2;
   const mg = svgEl("g", { class: "msg" });
-  mg.append(
-    svgEl("text", { x: 8, y: msgY + 4, class: "row-label", text: "Message" }),
-    svgEl("text", { x: HT.treeX, y: msgY + 4, class: "row-mono", text: `H_msg → tree ${groupDigits(res.idx_tree)} · leaf ${res.idx_leaf}` }));
+  mg.append(...rowTexts(L, msgTop, msgH, { label: "Message", parts: [
+    { col: "tree", text: `tree ${groupDigits(res.idx_tree)}` }, { col: "leaf", text: `leaf ${res.idx_leaf}` }] }));
   svg.append(mg);
   overlay.push(svgEl("circle", { cx: glyphMid, cy: msgY, r: 5, class: "msg-dot" }));
   pts.push([glyphMid, msgY]);
@@ -311,17 +351,15 @@ function renderHypertree(res) {
   const forsTop = H - msgH - forsH + 10;
   const forsBase = H - msgH - 8;
   const fg = svgEl("g", { class: `fors${res.fors_ok ? "" : " fault"}`, "data-part": "fors" });
-  if (!res.fors_ok) fg.append(svgEl("rect", { class: "fault-band", x: 0, y: forsTop - 8, width: HT.W, height: forsH - 2 }));
-  const w = (HT.gx1 - HT.gx0) / k;
+  if (!res.fors_ok) fg.append(svgEl("rect", { class: "fault-band", x: 0, y: forsTop - 8, width: L.W, height: forsH - 2 }));
+  const w = (L.gx1 - L.gx0) / k;
   for (let i = 0; i < k; i++) {
-    const x0 = HT.gx0 + i * w + 0.6;
-    const x1 = HT.gx0 + (i + 1) * w - 0.6;
+    const x0 = L.gx0 + i * w + 0.6;
+    const x1 = L.gx0 + (i + 1) * w - 0.6;
     fg.append(svgEl("polygon", { class: "tri", points: `${(x0 + x1) / 2},${forsTop} ${x0},${forsBase} ${x1},${forsBase}` }));
   }
-  fg.append(
-    svgEl("text", { x: 8, y: (forsTop + forsBase) / 2 + 4, class: "row-label", text: "FORS" }),
-    svgEl("text", { x: HT.treeX, y: (forsTop + forsBase) / 2 + 4, class: "row-mono", text: `${k} trees × ${pow2(a)} leaves` }));
-  if (!res.fors_ok) fg.append(svgEl("text", { x: HT.endX, y: (forsTop + forsBase) / 2 + 4, class: "fault-label", "text-anchor": "end", text: "✗ fault located here" }));
+  fg.append(...rowTexts(L, forsTop - 8, forsH - 2, { label: "FORS", fault: !res.fors_ok,
+    parts: [{ col: "tree", text: `${k} trees × ${pow2(a)} leaves` }] }));
   svg.append(fg);
   pts.push([glyphMid, forsTop]);
 
@@ -329,28 +367,22 @@ function renderHypertree(res) {
   for (const layer of res.layers) {
     const top = rootH + (d - 1 - layer.index) * rowH;
     const g = svgEl("g", { class: `layer${layer.ok ? "" : " fault"}`, "data-layer": String(layer.index) });
-    if (!layer.ok) g.append(svgEl("rect", { class: "fault-band", x: 0, y: top, width: HT.W, height: rowH }));
-    const ty = top + rowH / 2 + 4;
-    g.append(svgEl("text", { x: 8, y: ty, class: "row-label", text: `Layer ${layer.index}` }));
-    treeGlyph(g, layer, hp, top + pad, rowH - 2 * pad, pts);
-    const leafPt = [nodeX(layer.leaf, 0, hp), top + rowH - pad];
+    if (!layer.ok) g.append(svgEl("rect", { class: "fault-band", x: 0, y: top, width: L.W, height: rowH }));
+    g.append(...rowTexts(L, top, rowH, { label: `Layer ${layer.index}`, fault: !layer.ok, parts: [
+      { col: "tree", text: `tree ${groupDigits(layer.tree)}` }, { col: "leaf", text: `leaf ${layer.leaf}` }] }));
+    treeGlyph(g, layer, hp, top + pad, rowH - 2 * pad, pts, L);
+    const leafPt = [nodeX(layer.leaf, 0, hp, L), top + rowH - pad];
     const dot = svgEl("circle", { class: "active-leaf", cx: leafPt[0], cy: leafPt[1], r: compact ? 3 : 4 });
     dot.style.setProperty("--j", String(layer.index));
     overlay.push(dot);
-    g.append(
-      svgEl("text", { x: HT.treeX, y: ty, class: "row-mono", text: `tree ${groupDigits(layer.tree)}` }),
-      svgEl("text", { x: HT.leafX, y: ty, class: "row-mono", text: `leaf ${layer.leaf}` }));
-    if (!layer.ok) g.append(svgEl("text", { x: HT.endX, y: ty, class: "fault-label", "text-anchor": "end", text: "✗ fault located here" }));
     svg.append(g);
   }
 
   // the root
   const rootY = rootH / 2;
   const rg = svgEl("g", { class: `root ${res.valid ? "ok" : "bad"}` });
-  rg.append(
-    svgEl("text", { x: 8, y: rootY + 4, class: "row-label", text: "PK.root" }),
-    svgEl("text", { x: HT.treeX, y: rootY + 4, class: "root-label",
-      text: res.valid ? "✓ recomputed root = PK.root" : "✗ recomputed root ≠ PK.root" }));
+  rg.append(...rowTexts(L, 0, rootH, { label: "PK.root", parts: [{ col: "tree", cls: "root-label",
+    text: res.valid ? ["✓ recomputed root", "= PK.root"] : ["✗ recomputed root", "≠ PK.root"] }] }));
   svg.append(rg);
   overlay.push(svgEl("circle", { cx: glyphMid, cy: rootY, r: 7, class: `root-dot ${res.valid ? "ok" : "bad"}` }));
   pts.push([glyphMid, rootY]);
@@ -358,6 +390,25 @@ function renderHypertree(res) {
   const path = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
   svg.append(svgEl("path", { class: "hpath", d: path, pathLength: 1 }), ...overlay);
   return svg;
+}
+
+// Draw into the holder at its current width and redraw (without replaying the animation) when the
+// width changes, so labels always fit the box they are in.
+function drawHypertree(holder, res) {
+  let width = 0;
+  const draw = (animate) => {
+    width = Math.round(holder.clientWidth);
+    const svg = renderHypertree(res, width);
+    holder.replaceChildren(svg);
+    if (!animate) return svg.classList.add("drawn");
+    // draw the path once, bottom to top (instant under prefers-reduced-motion)
+    void svg.getBoundingClientRect();
+    requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.add("drawn")));
+  };
+  draw(true);
+  new ResizeObserver(() => {
+    if (Math.round(holder.clientWidth) !== width && holder.clientWidth > 0) draw(false);
+  }).observe(holder);
 }
 
 function renderSlhdsa(res) {
@@ -418,22 +469,19 @@ function renderSlhdsa(res) {
   const bar = figure(`Signature bytes: R | FORS | ${layerParts.length} layers`,
     byteBar(parts, { focusable: false, caption: "SLH-DSA signature layout" }), legend(groups));
 
-  const svg = renderHypertree(res);
   const srList = el("ol", { class: "sr-only", "aria-label": "Hypertree path, bottom to top" },
     el("li", { text: `FORS: ${res.fors_ok ? "consistent" : "fault located here"}` }),
     ...res.layers.map((l) => el("li", { text: `Layer ${l.index}: tree ${groupDigits(l.tree)}, leaf ${l.leaf}${l.ok ? "" : ", fault located here"}` })),
     el("li", { text: res.valid ? "Recomputed root equals PK.root" : "Recomputed root differs from PK.root" }));
+  const holder = el("div", { class: "tree-holder" });
   const treeBox = el("div", { class: "tree-box", tabindex: "0", role: "group",
     "aria-label": `Hypertree of ${res.algorithm}: ${p.d} layers of trees with 2^${p.hp} leaves` },
-  el("p", { class: "tree-cap", "aria-hidden": "true", text: "Path from the message (bottom) to the public key (top)" }), svg, srList);
+  el("p", { class: "tree-cap", "aria-hidden": "true", text: "Path from the message (bottom) to the public key (top)" }), holder, srList);
 
   const side = el("div", { class: "slh-side" }, verdict, facts,
     el("p", { class: "side-h", text: "Parameters (FIPS 205)" }), params, runs);
   box.append(bar, el("div", { class: "slh-grid" }, treeBox, side));
-
-  // draw the path once, bottom to top (instant under prefers-reduced-motion)
-  void svg.getBoundingClientRect();
-  requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.add("drawn")));
+  drawHypertree(holder, res);
 }
 
 // ------------------------------------------------------------------ PDF anatomy

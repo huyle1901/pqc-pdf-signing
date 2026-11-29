@@ -455,3 +455,38 @@ def test_anatomy_latest_selection_wins(server, browser):
     assert page.get_attribute("#panel-anatomy", "aria-busy") == "false"
     assert page.inner_text("#panel-anatomy > .error") == ""
     page.close()
+
+
+_BOXES_JS = """() => {
+    const box = document.querySelector('#slhdsa-result .tree-box');
+    const b = box.getBoundingClientRect();
+    const texts = [...box.querySelectorAll('svg.hypertree text')].map((t) => {
+        const r = t.getBoundingClientRect();
+        return { text: t.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    });
+    return { box: { left: b.left, right: b.right }, scrolls: box.scrollWidth > box.clientWidth,
+             texts };
+}"""
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (900, 900), (390, 844)])
+def test_hypertree_labels_are_never_clipped_or_overlapping(server, browser, size):
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    _open(page, server, "SLH-DSA lab")
+    data = _sign_slhdsa(page, "SLH-DSA-SHA2-256f", "layer:1")
+    page.wait_for_selector("#slhdsa-result svg.hypertree.drawn")
+    shown = page.evaluate(_BOXES_JS)
+    assert shown["scrolls"] is False, "the tree box needs a horizontal scrollbar"
+    texts = shown["texts"]
+    assert any(
+        f"tree {int(layer['tree']):,}" in t["text"] for layer in data["layers"] for t in texts
+    )
+    assert any("≠ PK.root" in t["text"] for t in texts)
+    for t in texts:
+        assert shown["box"]["left"] <= t["left"] and t["right"] <= shown["box"]["right"], t["text"]
+    for i, a in enumerate(texts):
+        for b in texts[i + 1 :]:
+            separate = a["right"] <= b["left"] + 1 or b["right"] <= a["left"] + 1
+            separate = separate or a["bottom"] <= b["top"] + 1 or b["bottom"] <= a["top"] + 1
+            assert separate, (a["text"], b["text"])
+    page.close()

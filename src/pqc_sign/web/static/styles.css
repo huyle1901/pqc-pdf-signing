@@ -649,7 +649,8 @@ tr.attempt { animation: row-in 300ms ease-out both; animation-delay: calc(var(--
 /* SLH-DSA hypertree */
 .slh-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: 1rem; margin-top: 1rem; align-items: start; }
 .tree-box { overflow: auto; padding: 0.75rem 1rem; background: var(--paper); border-radius: 2px; box-shadow: var(--lift); }
-.hypertree { display: block; width: 100%; height: auto; min-width: 46rem; max-width: 56rem; margin: 0 auto; }
+.tree-holder { min-width: 0; }
+.hypertree { display: block; width: 100%; height: auto; max-width: 56rem; margin: 0 auto; }
 .tree-cap { margin-bottom: 0.4rem; font-size: var(--fs-sm); font-weight: 700; color: var(--muted); }
 .hypertree text { font-family: var(--sans); font-size: 14px; fill: var(--ink); }
 .hypertree .row-label { font-weight: 650; fill: var(--muted); }
