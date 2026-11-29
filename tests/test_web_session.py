@@ -230,3 +230,220 @@ def test_page_texts_of_unreadable_file_is_empty(tmp_path):
     bad.write_bytes(b"%PDF-1.4 garbage")
     assert DemoSession._page_texts(bad) == []
     assert DemoSession._page_texts(tmp_path / "missing.pdf") == []
+
+
+# ---------------------------------------------------------------------- labs and scenes
+
+
+def test_lab_mldsa_contract(session):
+    r = session.lab_mldsa("ML-DSA-44", "hello")
+    assert r["algorithm"] == "ML-DSA-44" and r["message_bytes"] == 5
+    assert r["params"] == {
+        "gamma1": 1 << 17,
+        "gamma2": 95232,
+        "beta": 78,
+        "omega": 80,
+        "tau": 39,
+        "k": 4,
+        "l": 4,
+    }
+    assert r["attempt_count"] == len(r["attempts"]) >= 1
+    last = r["attempts"][-1]
+    assert last["failed_gate"] is None and all(g["ok"] for g in last["gates"])
+    assert [g["name"] for g in last["gates"]] == ["z", "r0", "ct0", "hint"]
+    assert last["gates"][0]["label"] == "‖z‖∞ < γ1−β"
+    for attempt in r["attempts"][:-1]:
+        failing = [g["name"] for g in attempt["gates"] if not g["ok"]]
+        assert failing and failing[0] == attempt["failed_gate"]
+    assert r["signature_bytes"] == 2420 and r["liboqs_verified"] is True
+    assert [p["part"] for p in r["layout"]] == ["c_tilde", "z", "h"]
+    assert r["layout"][-1]["end"] == 2420
+    assert r["hedged"] == {"differ": True, "signature_bytes": 2420}
+
+
+@pytest.mark.parametrize("message", ["", "Xin chào, thế giới ✓", "a" * 1024])
+def test_lab_mldsa_accepts_messages(session, message):
+    r = session.lab_mldsa("ML-DSA-65", message)
+    assert r["message_bytes"] == len(message.encode()) and r["liboqs_verified"]
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "message"),
+    [
+        ("ML-DSA-44", "a" * 1025),
+        ("ML-DSA-44", "é" * 513),
+        ("ML-DSA-44", 5),
+        ("SLH-DSA-SHA2-128f", "x"),
+        ("RSA-2048", "x"),
+        ("nope", "x"),
+    ],
+)
+def test_lab_mldsa_rejects(session, algorithm, message):
+    with pytest.raises(ValueError):
+        session.lab_mldsa(algorithm, message)
+
+
+def test_lab_slhdsa_contract(session):
+    r = session.lab_slhdsa("SLH-DSA-SHA2-128f", "hello")
+    assert r["params"] == {"n": 16, "h": 66, "d": 22, "hp": 3, "a": 6, "k": 33}
+    assert isinstance(r["idx_tree"], str) and r["idx_tree"].isdigit()
+    assert isinstance(r["idx_leaf"], int)
+    assert len(r["layers"]) == 22 and all(layer["ok"] for layer in r["layers"])
+    assert isinstance(r["layers"][0]["tree"], str)
+    assert r["fors_ok"] and r["valid"] and r["flip"] is None
+    assert r["signature_bytes"] == 17088 and r["sign_ms"] > 0
+    parts = [p["part"] for p in r["layout"]]
+    assert parts[:2] == ["R", "fors"] and parts[2:] == [f"layer{i}" for i in range(22)]
+
+
+def test_lab_slhdsa_key_cached_per_algorithm(session):
+    session.lab_slhdsa("SLH-DSA-SHA2-128f", "a")
+    key = session._lab_keys["SLH-DSA-SHA2-128f"]
+    session.lab_slhdsa("SLH-DSA-SHA2-128f", "b")
+    assert session._lab_keys["SLH-DSA-SHA2-128f"] is key
+
+
+def test_lab_slhdsa_flip_layer_and_fors(session):
+    r = session.lab_slhdsa("SLH-DSA-SHA2-128f", "m", flip="layer:5")
+    assert r["flip"]["target"] == "layer:5"
+    layer5 = next(p for p in r["layout"] if p["part"] == "layer5")
+    assert layer5["start"] <= r["flip"]["offset"] < layer5["end"]
+    assert r["valid"] is False and r["fors_ok"] is True
+    assert [layer["index"] for layer in r["layers"] if not layer["ok"]] == [5]
+    r = session.lab_slhdsa("SLH-DSA-SHA2-128f", "m", flip="fors")
+    fors = next(p for p in r["layout"] if p["part"] == "fors")
+    assert r["flip"]["target"] == "fors"
+    assert fors["start"] <= r["flip"]["offset"] < fors["end"]
+    assert r["fors_ok"] is False and r["valid"] is False
+
+
+@pytest.mark.parametrize("flip", ["bogus", "layer:22", "layer:-1", "layer:x", "layer:", ""])
+def test_lab_slhdsa_rejects_bad_flip(session, flip):
+    with pytest.raises(ValueError, match="flip"):
+        session.lab_slhdsa("SLH-DSA-SHA2-128f", "m", flip=flip)
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "message"),
+    [("ML-DSA-44", "x"), ("SLH-DSA-SHA2-128f", "a" * 1025), ("SLH-DSA-SHA2-128f", 1)],
+)
+def test_lab_slhdsa_rejects(session, algorithm, message):
+    with pytest.raises(ValueError):
+        session.lab_slhdsa(algorithm, message)
+
+
+def test_lab_slhdsa_trace_covers_hash_only_sets(session):
+    r = session.lab_slhdsa("SLH-DSA-SHAKE-128s", "m")
+    assert r["valid"] and len(r["layers"]) == 7
+
+
+def test_anatomy(session):
+    with pytest.raises(KeyError):
+        session.anatomy("signed")
+    session.create_contract()
+    a = session.anatomy("original")
+    assert (
+        a["role"] == "original" and a["size"] == session.state()["documents"]["original"]["bytes"]
+    )
+    assert a["segments"][0]["start"] == 0 and a["segments"][-1]["end"] == a["size"]
+    session.keygen("ML-DSA-44")
+    session.sign()
+    kinds = [s["kind"] for s in session.anatomy("signed")["segments"]]
+    assert "signature" in kinds
+
+
+def test_shadow_needs_signed_document(session):
+    with pytest.raises(StepError, match="Sign as Alice"):
+        session.shadow()
+    session.create_contract()
+    session.keygen("ML-DSA-44")
+    with pytest.raises(StepError, match="Sign as Alice"):
+        session.shadow()
+
+
+def test_shadow_flow_and_clearing(session):
+    session.create_contract()
+    session.keygen("ML-DSA-44")
+    signed = session.sign()
+    r = session.shadow()
+    assert r["added_bytes"] > 0 and r["detail"]
+    st = session.state()
+    assert st["documents"]["shadowed"]["url"] == "/files/shadowed.pdf"
+    assert st["documents"]["shadowed"]["bytes"] == signed["signed_bytes"] + r["added_bytes"]
+    assert session.path_for("shadowed").exists()
+    assert any(t["changed"] for t in session.document_text("shadowed")["pages"][0])
+    assert session.verify("shadowed")["status"] == "MODIFIED_AFTER_SIGNING"
+    session.sign()  # re-signing invalidates derived documents like tampered/forged
+    assert "shadowed" not in session.state()["documents"]
+    session.shadow()
+    session.keygen("ML-DSA-65")
+    assert "shadowed" not in session.state()["documents"]
+    session.sign()
+    session.shadow()
+    session.create_contract()
+    assert set(session.state()["documents"]) == {"original"}
+    session.keygen("ML-DSA-44")
+    session.sign()
+    with pytest.raises(StepError, match="shadow update"):
+        session.verify("shadowed")
+
+
+def test_fault_with_lab_key_when_alice_not_slh(session):
+    session.create_contract()
+    session.keygen("ML-DSA-44")
+    session.sign()
+    before = session.state()["documents"]
+    r = session.fault()
+    assert r["caught"] is True and r["written"] is False
+    assert r["algorithm"] == "SLH-DSA-SHA2-128f"
+    layer = int(r["target"].removeprefix("layer:"))
+    assert 0 <= layer < 22 and r["offset"] > 0 and "self-check" in r["detail"]
+    assert session.state()["documents"] == before
+
+
+def test_fault_uses_alice_key_if_slh_and_needs_no_documents(session):
+    session.create_contract()
+    session.keygen("SLH-DSA-SHA2-128s")
+    r = session.fault()
+    assert r["algorithm"] == "SLH-DSA-SHA2-128s" and r["written"] is False
+    assert set(session.state()["documents"]) == {"original"}
+
+
+def test_fault_without_any_story_progress(session):
+    r = session.fault()
+    assert r["caught"] and r["algorithm"] == "SLH-DSA-SHA2-128f"
+
+
+def test_fault_not_caught_is_an_error(session, monkeypatch):
+    import pqc_sign.web.session as mod
+
+    monkeypatch.setattr(mod, "sign_bytes", lambda *a, **k: b"%PDF-")
+    with pytest.raises(AssertionError):
+        session.fault()
+
+
+def test_lab_does_not_block_story(session, monkeypatch):
+    import threading
+
+    import pqc_sign.web.session as mod
+
+    started, release = threading.Event(), threading.Event()
+    real = mod.trace_signing
+
+    def slow(*args, **kwargs):
+        started.set()
+        assert release.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mod, "trace_signing", slow)
+    out = {}
+    t = threading.Thread(target=lambda: out.update(session.lab_mldsa("ML-DSA-44", "x")))
+    t.start()
+    try:
+        assert started.wait(30)
+        assert session.state()["documents"] == {}  # would deadlock if the lab held the story lock
+        session.create_contract()
+    finally:
+        release.set()
+        t.join(30)
+    assert out["attempt_count"] >= 1

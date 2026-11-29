@@ -35,6 +35,15 @@ class VerifyBody(BaseModel):
     document: str
 
 
+class MldsaLabBody(BaseModel):
+    algorithm: str
+    message: str
+
+
+class SlhdsaLabBody(MldsaLabBody):
+    flip: str | None = None
+
+
 def _algorithm_rows() -> list[dict]:
     rows = []
     for a in ALGORITHMS:
@@ -156,6 +165,29 @@ def create_app(workdir: Path | None = None) -> FastAPI:
             return session.document_text(role)
         except KeyError:
             return JSONResponse({"error": "not found"}, status_code=404)
+
+    @app.post("/api/lab/mldsa")
+    def lab_mldsa(body: MldsaLabBody) -> dict:
+        return session.lab_mldsa(body.algorithm, body.message)
+
+    @app.post("/api/lab/slhdsa")
+    def lab_slhdsa(body: SlhdsaLabBody) -> dict:
+        return session.lab_slhdsa(body.algorithm, body.message, body.flip)
+
+    @app.get("/api/anatomy/{role}")
+    def anatomy(role: str):
+        try:
+            return session.anatomy(role)
+        except KeyError:
+            return JSONResponse({"error": "not found"}, status_code=404)
+
+    @app.post("/api/shadow")
+    def shadow() -> dict:
+        return session.shadow()
+
+    @app.post("/api/fault")
+    def fault() -> dict:
+        return session.fault()
 
     @app.get("/files/{name}", include_in_schema=False)
     def files(name: str):

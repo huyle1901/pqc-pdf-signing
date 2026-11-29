@@ -13,6 +13,7 @@ import io
 import re
 import shutil
 import statistics
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -23,19 +24,28 @@ from pypdf.errors import PyPdfError
 from pqc_sign.algorithms import core_algorithms, get_algorithm
 from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner, fingerprint, short_fingerprint
 from pqc_sign.fixtures import CONTRACT_AMOUNT, make_contract_pdf
+from pqc_sign.mldsa_trace import _scheme as _mldsa_scheme
+from pqc_sign.mldsa_trace import hedged_pair, trace_signing
+from pqc_sign.pdf_anatomy import segments
 from pqc_sign.pdf_signer import (
     ENCODINGS,
+    FaultySigner,
     _read_info,
     attack_resign,
     flip_byte_pdf,
+    shadow_update_bytes,
     sign_bytes,
     tamper_pdf,
     verify_bytes,
 )
 from pqc_sign.pki import issue_certificate
+from pqc_sign.slhdsa_trace import PARAMS, trace_signature
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
-ROLES = ("original", "signed", "tampered", "forged")
+DERIVED_ROLES = ("tampered", "forged", "shadowed")  # documents derived from "signed"
+ROLES = ("original", "signed", *DERIVED_ROLES)
+MAX_LAB_MESSAGE_BYTES = 1024
+FAULT_LAB_ALGORITHM = "SLH-DSA-SHA2-128f"
 ECDSA_P256_MAX_SIG = 72
 CA_NAME = "Notary CA"
 CA_ALGORITHM = "ML-DSA-87"
@@ -48,6 +58,7 @@ _PREREQ_MESSAGES = {
     "signed": "Sign the contract as Alice first (step 3).",
     "tampered": "Change the amount first (step 5).",
     "forged": "Forge the contract as Mallory first (step 6).",
+    "shadowed": "Add the shadow update first (attack scene).",
 }
 
 
@@ -90,6 +101,8 @@ class DemoSession:
     def __init__(self, workdir: Path):
         self.workdir = Path(workdir)
         self._lock = threading.RLock()
+        self._lab_lock = threading.Lock()  # labs never take the story lock while computing
+        self._lab_keys: dict[str, KeyPair] = {}
         self.reset()
 
     # ------------------------------------------------------------------ state
@@ -135,7 +148,7 @@ class DemoSession:
             self._file(role).unlink(missing_ok=True)
         self.steps_done = [s for s in self.steps_done if s not in ("sign", "verify", *roles)]
         if "signed" in roles:
-            self.steps_done = [s for s in self.steps_done if s not in ("tamper", "forge")]
+            self.steps_done = [s for s in self.steps_done if s not in ("tamper", "forge", "shadow")]
             self.mallory = None
             self.last_sign = None
         self.last_verify = None
@@ -216,7 +229,7 @@ class DemoSession:
         self._require("original")
         with self._lock:
             if self.alice is None or self.alice.algorithm != algorithm:
-                self._clear("signed", "tampered", "forged")
+                self._clear("signed", *DERIVED_ROLES)
             start = time.perf_counter_ns()
             with UnifiedSigner(algorithm) as s:
                 self.alice = s.generate_keypair()
@@ -244,7 +257,7 @@ class DemoSession:
             raise ValueError(f"encoding must be one of {', '.join(ENCODINGS)}")
         self._require("original", "key")
         with self._lock:
-            self._clear("signed", "tampered", "forged")
+            self._clear("signed", *DERIVED_ROLES)
             original = self._file("original").read_bytes()
             with UnifiedSigner(self.alice.algorithm) as s:
                 s.load_keypair(self.alice)
@@ -446,3 +459,182 @@ class DemoSession:
                 }
             )
         return rows
+
+    # ------------------------------------------------------------------ labs and scenes
+
+    @_locked
+    def anatomy(self, role: str) -> dict:
+        data = self.path_for(role).read_bytes()
+        return {"role": role, "size": len(data), "segments": segments(data)}
+
+    @_locked
+    def shadow(self) -> dict:
+        if not self._file("signed").exists():
+            raise StepError("Sign as Alice first (step 3).")
+        signed = self._file("signed").read_bytes()
+        shadowed = shadow_update_bytes(signed, CONTRACT_AMOUNT, TAMPERED_AMOUNT)
+        self._file("shadowed").write_bytes(shadowed)
+        self._done("shadow")
+        self.last_action = {
+            "action": "shadow",
+            "detail": f"Mallory appended a revision that shows {TAMPERED_AMOUNT} VND; "
+            "the signed bytes are untouched.",
+            "added_bytes": len(shadowed) - len(signed),
+        }
+        return self.last_action
+
+    @staticmethod
+    def _lab_message(message: str) -> bytes:
+        if not isinstance(message, str):
+            raise ValueError("message must be a string")
+        data = message.encode()
+        if len(data) > MAX_LAB_MESSAGE_BYTES:
+            raise ValueError(f"message too long: limit is {MAX_LAB_MESSAGE_BYTES} bytes of UTF-8")
+        return data
+
+    def lab_mldsa(self, algorithm: str, message: str) -> dict:
+        data = self._lab_message(message)
+        scheme = _mldsa_scheme(algorithm)  # ValueError unless ML-DSA-44/65/87
+        with self._lab_lock:
+            trace = trace_signing(algorithm, data)
+            with UnifiedSigner(algorithm) as s:
+                verified = s.verify(data, trace.signature, trace.public_key)
+            first, second = hedged_pair(algorithm, data)
+        labels = {
+            "z": "‖z‖∞ < γ1−β",
+            "r0": "‖r0‖∞ < γ2−β",
+            "ct0": "‖ct0‖∞ < γ2",
+            "hint": "hint weight ≤ ω",
+        }
+        attempts = []
+        for a in trace.attempts:
+            values = {
+                "z": (a.z_norm, a.z_bound, a.z_norm < a.z_bound),
+                "r0": (a.r0_norm, a.r0_bound, a.r0_norm < a.r0_bound),
+                "ct0": (a.ct0_norm, a.ct0_bound, a.ct0_norm < a.ct0_bound),
+                "hint": (a.hint_weight, a.hint_bound, a.hint_weight <= a.hint_bound),
+            }
+            gates = [
+                {"name": n, "label": labels[n], "value": v, "bound": b, "ok": ok}
+                for n, (v, b, ok) in values.items()
+            ]
+            attempts.append({"index": a.index, "failed_gate": a.failed_gate, "gates": gates})
+        return {
+            "algorithm": algorithm,
+            "message_bytes": len(data),
+            "params": {
+                "gamma1": scheme.gamma_1,
+                "gamma2": scheme.gamma_2,
+                "beta": scheme.beta,
+                "omega": scheme.omega,
+                "tau": scheme.tau,
+                "k": scheme.k,
+                "l": scheme.l,
+            },
+            "attempts": attempts,
+            "attempt_count": len(attempts),
+            "signature_bytes": len(trace.signature),
+            "layout": [{"part": n, "start": a, "end": b} for n, (a, b) in trace.layout.items()],
+            "liboqs_verified": verified,
+            "hedged": {"differ": first != second, "signature_bytes": len(first)},
+        }
+
+    def _lab_key(self, algorithm: str) -> KeyPair:
+        """The cached lab key of ``algorithm``; the caller holds ``_lab_lock``."""
+        if algorithm not in self._lab_keys:
+            with UnifiedSigner(algorithm) as s:
+                self._lab_keys[algorithm] = s.generate_keypair()
+        return self._lab_keys[algorithm]
+
+    @staticmethod
+    def _flip_part(flip: str | None, layers: int) -> str | None:
+        """Validate ``flip`` and return the layout part to corrupt (None for no fault)."""
+        if flip is None:
+            return None
+        if flip == "fors":
+            return "fors"
+        match = re.fullmatch(r"layer:([0-9]+)", flip)
+        if match is None or int(match.group(1)) >= layers:
+            raise ValueError(f"flip must be 'fors' or 'layer:<0..{layers - 1}>', got {flip!r}")
+        return f"layer{int(match.group(1))}"
+
+    def lab_slhdsa(self, algorithm: str, message: str, flip: str | None = None) -> dict:
+        data = self._lab_message(message)
+        params = PARAMS.get(algorithm)
+        if params is None:
+            raise ValueError(f"{algorithm!r} is not a pure SLH-DSA parameter set")
+        part = self._flip_part(flip, params.d)
+        with self._lab_lock:
+            kp = self._lab_key(algorithm)
+            with UnifiedSigner(algorithm) as s:
+                s.load_keypair(kp)
+                start = time.perf_counter_ns()
+                genuine = s.sign(data)
+                sign_ms = _ms(start)
+            shown = genuine
+            flipped = None
+            layout = trace_signature(algorithm, data, genuine, kp.public_key).layout
+            if part is not None:
+                lo, hi = layout[part]
+                offset = (lo + hi) // 2
+                corrupted = bytearray(genuine)
+                corrupted[offset] ^= 0x01
+                shown = bytes(corrupted)
+                flipped = {"target": flip, "offset": offset}
+            trace = trace_signature(algorithm, data, shown, kp.public_key, reference=genuine)
+        return {
+            "algorithm": algorithm,
+            "params": {
+                "n": params.n,
+                "h": params.h,
+                "d": params.d,
+                "hp": params.hp,
+                "a": params.a,
+                "k": params.k,
+            },
+            "idx_tree": str(trace.idx_tree),
+            "idx_leaf": trace.idx_leaf,
+            "layers": [
+                {"index": x.index, "tree": str(x.tree), "leaf": x.leaf, "ok": x.ok}
+                for x in trace.layers
+            ],
+            "fors_ok": trace.fors_ok,
+            "valid": trace.valid,
+            "layout": [{"part": n, "start": a, "end": b} for n, (a, b) in trace.layout.items()],
+            "signature_bytes": len(genuine),
+            "sign_ms": sign_ms,
+            "flip": flipped,
+        }
+
+    def fault(self) -> dict:
+        with self._lock:
+            alice = self.alice
+        with self._lab_lock:
+            if alice is not None and alice.algorithm in PARAMS:
+                kp = alice
+            else:
+                kp = self._lab_key(FAULT_LAB_ALGORITHM)
+            params = PARAMS[kp.algorithm]
+            with UnifiedSigner(kp.algorithm) as s:
+                s.load_keypair(kp)
+                probe = trace_signature(kp.algorithm, b"probe", s.sign(b"probe"), kp.public_key)
+                layer = params.d // 2
+                lo, hi = probe.layout[f"layer{layer}"]
+                offset = (lo + hi) // 2
+                with tempfile.TemporaryDirectory() as tmp:
+                    contract = make_contract_pdf(Path(tmp) / "contract.pdf").read_bytes()
+                try:
+                    sign_bytes(contract, FaultySigner(s, offset))
+                except ValueError as e:
+                    reason = str(e)
+                else:
+                    raise AssertionError("the faulty signature was released")
+        return {
+            "caught": True,
+            "algorithm": kp.algorithm,
+            "target": f"layer:{layer}",
+            "offset": offset,
+            "detail": f"One byte in hypertree layer {layer} was flipped during signing; "
+            f"the signer refused to release the document ({reason}).",
+            "written": False,
+        }
