@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from pqc_sign.crypto_wrapper import (
@@ -34,6 +34,8 @@ REPRESENTATIVES = [
     "Composite-ML-DSA-65-ECDSA-P256",
 ]
 MAX_EXAMPLES = 300
+# too_slow is suppressed because signing/key setup inside @given examples on slow CI runners
+# (RSA keys, 17 KB SLH-DSA signatures) can trip the data-generation timing heuristic.
 fuzz = settings(max_examples=MAX_EXAMPLES, suppress_health_check=[HealthCheck.too_slow])
 
 
@@ -61,20 +63,57 @@ blobs = st.one_of(
 )
 
 
+def _corrupted(good: bytes):
+    """A copy of ``good`` with 1-3 bytes changed (xor 1..255) or truncated by one byte."""
+    flips = st.lists(
+        st.tuples(st.integers(0, len(good) - 1), st.integers(1, 255)), min_size=1, max_size=3
+    )
+
+    def flip(edits):
+        out = bytearray(good)
+        for offset, mask in edits:
+            out[offset] ^= mask
+        # two edits at one offset can cancel; force a difference in that case
+        if bytes(out) == good:
+            out[edits[0][0]] ^= 1
+        return bytes(out)
+
+    return st.one_of(flips.map(flip), st.just(good[:-1]))
+
+
+def _same_size(good: bytes):
+    """Random bytes of the real length (and +-2, which covers variable-length DER ECDSA)."""
+    sizes = st.sampled_from([len(good), len(good), len(good) - 2, len(good) - 1, len(good) + 1])
+    return sizes.flatmap(lambda n: st.binary(min_size=n, max_size=n))
+
+
 @pytest.mark.parametrize("name", REPRESENTATIVES)
-@fuzz
+@pytest.mark.filterwarnings("ignore::hypothesis.errors.HypothesisWarning")  # 17 KB reprs
 @given(data=st.data())
+@settings(
+    max_examples=MAX_EXAMPLES,
+    suppress_health_check=[HealthCheck.too_slow],
+)
 def test_verify_never_raises_on_arbitrary_bytes(name, signers, data):
     signer, good_sig = signers[name]
     good_pk = signer.keypair.public_key
-    message = data.draw(st.binary(max_size=64))
-    sig = data.draw(st.one_of(blobs, st.just(good_sig)))
-    pk = data.draw(st.one_of(blobs, st.just(good_pk)))
-    result = signer.verify(message, sig, pk)
-    assert isinstance(result, bool)
-    if sig is not good_sig or pk is not good_pk:
-        # the valid signature is over b"fuzz message"; anything else must not verify
-        assert not result or (sig == good_sig and pk == good_pk and message == b"fuzz message")
+    message = b"fuzz message"
+    # (a) wrong inputs of the right size reach the real crypto; (b) corrupted real inputs
+    # (hybrid/composite keep a mostly valid frame) must be rejected.
+    bad_sigs = st.one_of(blobs, _same_size(good_sig), _corrupted(good_sig))
+    bad_pks = st.one_of(blobs, _same_size(good_pk), _corrupted(good_pk))
+    sig = data.draw(bad_sigs)
+    pk = data.draw(bad_pks)
+    assert signer.verify(message, sig, good_pk) is False
+    assert signer.verify(message, good_sig, pk) is False
+    assert signer.verify(message, sig, pk) is False
+    assert (
+        signer.verify(
+            data.draw(st.binary(max_size=64).filter(lambda m: m != message)), good_sig, good_pk
+        )
+        is False
+    )
+    assert signer.verify(message, good_sig, good_pk) is True
 
 
 @pytest.fixture(scope="module")
@@ -100,9 +139,8 @@ def test_mutated_signed_pdf_is_never_valid(encoding, signed_pdfs, data):
     kind = data.draw(st.sampled_from(["flip", "truncate", "append"]))
     if kind == "flip":
         offset = data.draw(st.integers(0, len(signed) - 1))
-        new = data.draw(st.integers(0, 255))
-        assume(new != signed[offset])
-        mutated = signed[:offset] + bytes([new]) + signed[offset + 1 :]
+        mask = data.draw(st.integers(1, 255))  # xor with a non-zero mask always changes the byte
+        mutated = signed[:offset] + bytes([signed[offset] ^ mask]) + signed[offset + 1 :]
     elif kind == "truncate":
         mutated = signed[: data.draw(st.integers(0, len(signed) - 1))]
     else:
@@ -116,9 +154,7 @@ def test_canonical_update_rebuild_is_deterministic(encoding, signed_pdfs):
     original, signed, _ = signed_pdfs[encoding]
     info = _read_info(signed)
     assert info is not None
-    first = _canonical_update(original, info)
-    assert first == _canonical_update(original, info)
-    assert first == signed[len(original) :]
+    assert _canonical_update(original, info) == signed[len(original) :]
 
 
 json_values = st.recursive(
@@ -177,6 +213,16 @@ def test_key_and_certificate_loaders_reject_garbage_cleanly(raw):
 @given(data=st.data())
 def test_loaders_reject_structurally_mutated_documents_cleanly(valid_docs, data):
     pub, key, cert = valid_docs
+    # the unmutated documents must load, otherwise the mutation test would be vacuous
+    with tempfile.TemporaryDirectory() as d:
+        for doc, loader in (
+            (pub, load_public_key),
+            (key, load_keypair),
+            (cert, read_certificate_file),
+        ):
+            path = Path(d) / "ok.json"
+            path.write_text(json.dumps(doc))
+            loader(path)
     for doc, loader in ((pub, load_public_key), (key, load_keypair), (cert, read_certificate_file)):
         mutated = _mutate(doc, data)
         _expect_clean(loader, json.dumps(mutated).encode(), ".json")
