@@ -39,6 +39,25 @@ The *Compare algorithms* view signs the same contract with every algorithm and s
 size, file growth and timings. *Page text* shows the extracted text with changes highlighted;
 *PDF file* shows the real PDF in the browser's viewer.
 
+**Inside the algorithm** (second tab at the top): *ML-DSA lab* signs a message you type and replays
+every attempt of the signing loop with its four rejection gates (the actual values against their
+bounds) and the c̃ / z / h split of the signature; two signatures of the same message differ
+because liboqs signs hedged. *SLH-DSA lab* takes a real liboqs signature, splits it into R / FORS /
+hypertree layers and draws the path it takes (try 128s against 128f); flipping one byte turns the
+damaged layer red. *PDF anatomy* is a byte map of the original, signed, tampered and shadowed
+files. Two extra scenes: *shadow update* appends a revision that shows another amount and is
+reported as `MODIFIED_AFTER_SIGNING`; *signing fault* flips one byte while signing and the signer
+refuses to release the PDF (it verifies its own output).
+
+Demo walkthrough: run the six steps, open *Inside the algorithm*, sign the same message twice in the
+ML-DSA lab, switch to SLH-DSA and flip a byte, then open *PDF anatomy* for the signed file and run
+the shadow scene. The ML-DSA lab uses `dilithium-py` and the SLH-DSA lab a pure-Python FIPS 205
+verifier, for inspection only; benchmark numbers always come from liboqs.
+
+Demo API (JSON, local only): `POST /api/lab/mldsa`, `POST /api/lab/slhdsa`,
+`GET /api/anatomy/{role}`, `POST /api/shadow`, `POST /api/fault`; invalid requests return 400 with
+`{"error": ...}`.
+
 **Terminal version:**
 
 ```bash
