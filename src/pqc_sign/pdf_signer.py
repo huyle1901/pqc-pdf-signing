@@ -597,21 +597,40 @@ def shadow_update_bytes(
         info = None
     if info is None:
         raise ValueError("the PDF is not signed")
-    writer = PdfWriter(io.BytesIO(signed), incremental=True)
-    changed = False
-    for page in writer.pages:
-        contents = page.get_contents()
-        data = contents.get_data() if contents is not None else b""
-        if find.encode() in data:
-            stream = DecodedStreamObject()
-            stream.set_data(data.replace(find.encode(), replace.encode()))
-            page[NameObject("/Contents")] = writer._add_object(stream)  # noqa: SLF001
-            changed = True
+    try:
+        writer = PdfWriter(io.BytesIO(signed), incremental=True)
+        changed = False
+        for page in writer.pages:
+            contents = page.get_contents()
+            data = contents.get_data() if contents is not None else b""
+            if find.encode() in data:
+                stream = DecodedStreamObject()
+                stream.set_data(data.replace(find.encode(), replace.encode()))
+                page[NameObject("/Contents")] = writer._add_object(stream)  # noqa: SLF001
+                changed = True
+        out = io.BytesIO()
+        writer.write(out)
+    except Exception as e:  # noqa: BLE001 — pypdf raises many types on malformed structure
+        raise ValueError(f"cannot rewrite this document: {e}") from e
     if not changed:
         raise ValueError(f"text {find!r} not found in the page content")
-    out = io.BytesIO()
-    writer.write(out)
     return out.getvalue()
+
+
+def shadow_supported(data: bytes, find: str) -> bool:
+    """Whether ``find`` occurs in the decoded content of some page (cheap, never raises).
+
+    This is the precondition of :func:`shadow_update_bytes`; unreadable documents are
+    simply "not supported".
+    """
+    try:
+        for page in PdfReader(io.BytesIO(data)).pages:
+            contents = page.get_contents()
+            if contents is not None and find.encode() in contents.get_data():
+                return True
+    except Exception:  # noqa: BLE001 — any parse failure means the scene is unavailable
+        pass
+    return False
 
 
 class FaultySigner:

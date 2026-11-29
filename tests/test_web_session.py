@@ -2,7 +2,7 @@ import pytest
 
 from pqc_sign.algorithms import core_algorithms
 from pqc_sign.crypto_wrapper import UnifiedSigner
-from pqc_sign.fixtures import make_synthetic_pdf
+from pqc_sign.fixtures import make_contract_pdf, make_synthetic_pdf
 from pqc_sign.web.session import DemoSession, StepError
 
 
@@ -542,3 +542,19 @@ def test_lab_completes_while_story_lock_is_held(session, lab):
         assert done.wait(60)
     t.join(30)
     assert out
+
+
+def test_sign_never_depends_on_the_shadow_scene(session, tmp_path):
+    # a page whose /Contents points at a missing object: the shadow scene cannot rewrite it,
+    # but signing must still succeed and leave the story state consistent
+    contract = make_contract_pdf(tmp_path / "c.pdf").read_bytes()
+    broken = contract.replace(b"/Contents 4 0 R", b"/Contents 999 0 R")
+    assert broken != contract
+    session.upload("broken.pdf", broken)
+    session.keygen("ML-DSA-44")
+    r = session.sign()
+    st = session.state()
+    assert r["action"] == "sign" and st["last_sign"] == r and "sign" in st["steps_done"]
+    assert st["scenes"] == {"shadow": False}
+    with pytest.raises(ValueError, match="shadow scene needs"):
+        session.shadow()

@@ -10,6 +10,7 @@ from pqc_sign.pdf_signer import (
     FaultySigner,
     Status,
     _read_info,
+    shadow_supported,
     shadow_update_bytes,
     sign_bytes,
     verify_bytes,
@@ -142,3 +143,23 @@ def test_segments_empty_and_labels(contract, signer):
     broken = bytearray(signed)
     broken[len(contract) + 3] ^= 1
     assert segments(bytes(broken))[-1]["label"].startswith("Bytes after the signed content")
+
+
+def _dangling_contents(contract):
+    return contract.replace(b"/Contents 4 0 R", b"/Contents 999 0 R")
+
+
+def test_shadow_update_reports_structural_errors_as_value_error(contract, signer):
+    broken = _dangling_contents(contract)
+    assert broken != contract
+    signed = sign_bytes(broken, signer)
+    with pytest.raises(ValueError, match="cannot rewrite this document"):
+        shadow_update_bytes(signed)
+
+
+def test_shadow_supported_never_raises(contract, signer):
+    signed = sign_bytes(contract, signer)
+    assert shadow_supported(signed, "1,000,000") is True
+    assert shadow_supported(signed, "12,345") is False
+    assert shadow_supported(b"not a pdf", "1,000,000") is False
+    assert shadow_supported(sign_bytes(_dangling_contents(contract), signer), "1,000,000") is False

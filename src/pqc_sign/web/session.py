@@ -34,6 +34,7 @@ from pqc_sign.pdf_signer import (
     _read_info,
     attack_resign,
     flip_byte_pdf,
+    shadow_supported,
     shadow_update_bytes,
     sign_bytes,
     tamper_pdf,
@@ -269,11 +270,7 @@ class DemoSession:
                 signed = sign_bytes(original, s, encoding=encoding, certificate=self.alice_cert)
                 elapsed = _ms(start)
             self._file("signed").write_bytes(signed)
-            try:
-                shadow_update_bytes(signed, CONTRACT_AMOUNT, TAMPERED_AMOUNT)
-                self.shadow_supported = True
-            except ValueError:  # the document has no demo amount to rewrite
-                self.shadow_supported = False
+            self.shadow_supported = shadow_supported(signed, CONTRACT_AMOUNT)
             info = _read_info(signed)
             added = len(signed) - len(original)
             self._done("sign")
