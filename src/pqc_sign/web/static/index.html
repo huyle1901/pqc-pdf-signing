@@ -237,8 +237,9 @@
         <button type="submit" class="primary">Sign with the reference implementation</button>
       </form>
       <p class="error" role="alert"></p>
+      <p class="lab-status sr-only" role="status"></p>
       <p class="lab-intro">ML-DSA signs by trial (FIPS 204, Algorithm 7). Each attempt masks the secret key with fresh randomness and is kept only if four checks pass; otherwise it is thrown away so the signature leaks nothing. The instrumented reference implementation replays every attempt, then liboqs verifies the result.</p>
-      <div class="lab-result" id="mldsa-result" aria-live="polite">
+      <div class="lab-result" id="mldsa-result">
         <p class="lab-empty">Sign a message to see every attempt of the signing loop.</p>
       </div>
     </section>
@@ -268,8 +269,9 @@
         <button type="submit" class="primary">Sign with liboqs and trace</button>
       </form>
       <p class="error" role="alert"></p>
+      <p class="lab-status sr-only" role="status"></p>
       <p class="lab-intro">An SLH-DSA signature is a path (FIPS 205). The message selects a FORS key; a leaf of a layer-0 tree signs it, each tree's root is signed by a leaf of the tree above, and d layers later the path reaches the public root. liboqs signs; the path is recomputed from the signature bytes.</p>
-      <div class="lab-result" id="slhdsa-result" aria-live="polite">
+      <div class="lab-result" id="slhdsa-result">
         <p class="lab-empty">Sign a message to trace its path up the hypertree. Pick a fault to flip one byte of the signature.</p>
       </div>
     </section>
@@ -283,8 +285,9 @@
         <button type="submit" class="secondary">Show bytes</button>
       </form>
       <p class="error" role="alert"></p>
+      <p class="lab-status sr-only" role="status"></p>
       <p class="lab-intro">Signing never rewrites the PDF: it appends one canonical update after the original bytes. Verification rebuilds that update from the signed fields and requires every byte after the signed content to match it.</p>
-      <div class="lab-result" id="anatomy-result" aria-live="polite">
+      <div class="lab-result" id="anatomy-result">
         <p class="lab-empty">Create the sample contract in the live demo first.</p>
       </div>
     </section>

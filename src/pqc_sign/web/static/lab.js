@@ -11,33 +11,62 @@ const GATE_ORDER = ["z", "r0", "ct0", "hint"];
 const GATE_REJECT = { z: "z too large", r0: "r0 too large", ct0: "c·t0 too large", hint: "too many hints" };
 // FIPS 205, Table 2: number of hypertree layers d, for the fault picker before the first run
 // (rebuilt from the response's params after every run).
-const SLH_LAYERS = { "128s": 7, "128f": 22, "192f": 22, "256s": 8, "256f": 17 };
+const SLH_LAYERS = {
+  "SLH-DSA-SHA2-128s": 7,
+  "SLH-DSA-SHA2-128f": 22,
+  "SLH-DSA-SHAKE-128s": 7,
+  "SLH-DSA-SHAKE-128f": 22,
+  "SLH-DSA-SHA2-192f": 22,
+  "SLH-DSA-SHA2-256s": 8,
+  "SLH-DSA-SHA2-256f": 17,
+};
 const ANATOMY_ROLES = ["original", "signed", "tampered", "forged", "shadowed"];
 
 const lab = {
   slhRuns: new Map(), // algorithm -> last liboqs run this session (for the s-vs-f comparison)
   mapKeys: new WeakMap(), // container -> key of the byte map it currently shows
+  runTokens: new WeakMap(), // panel -> number of its latest request (latest request wins)
 };
 
 // ------------------------------------------------------------------ busy + errors
 
+// Buttons are disabled while a request is in flight; inputs and selects stay usable, and a new
+// request simply supersedes the one in flight. `data-empty` locks a panel with nothing to show.
 function setLabBusy(panel, busy) {
   panel.setAttribute("aria-busy", String(busy));
-  for (const c of $$(".lab-bar button, .lab-bar select, .lab-bar input", panel)) c.disabled = busy;
+  const empty = panel.dataset.empty === "true";
+  for (const b of $$(".lab-bar button", panel)) b.disabled = busy || empty;
+  for (const c of $$(".lab-bar select, .lab-bar input", panel)) c.disabled = empty;
 }
 
+// Run one lab request. `fn(current)` must check `current()` before rendering: only the latest
+// request of a panel may render, show an error or end the busy state, so a slow, stale response
+// never overwrites a newer one. Focus returns to the control that started the run (a disabled
+// button loses it).
 async function labRun(panel, fn) {
-  if (panel.getAttribute("aria-busy") === "true") return;
+  const token = (lab.runTokens.get(panel) || 0) + 1;
+  lab.runTokens.set(panel, token);
+  const current = () => lab.runTokens.get(panel) === token;
+  const trigger = panel.contains(document.activeElement) ? document.activeElement : null;
   const error = $(":scope > .error", panel);
   error.textContent = "";
   setLabBusy(panel, true);
   try {
-    await fn();
+    await fn(current);
   } catch (err) {
-    error.textContent = err.message;
+    if (current()) error.textContent = err.message;
   } finally {
-    setLabBusy(panel, false);
+    if (current()) {
+      setLabBusy(panel, false);
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (trigger && lost && trigger.isConnected && !trigger.disabled) trigger.focus();
+    }
   }
+}
+
+// One short, polite summary per lab for screen readers (the result area itself is not live).
+function announce(panel, text) {
+  $(":scope > .lab-status", panel).textContent = text;
 }
 
 // ------------------------------------------------------------------ tabs (roving tabindex)
@@ -90,12 +119,16 @@ function figure(caption, ...content) {
 
 async function runMldsa() {
   const panel = $("#panel-mldsa");
-  await labRun(panel, async () => {
+  await labRun(panel, async (current) => {
     const res = await api("POST", "/api/lab/mldsa", {
       algorithm: $("#mldsa-alg").value,
       message: $("#mldsa-msg").value,
     });
+    if (!current()) return;
     renderMldsa(res);
+    const n = res.attempt_count;
+    announce(panel, `${res.algorithm}: accepted after ${n} attempt${n === 1 ? "" : "s"}; ` +
+      `liboqs ${res.liboqs_verified ? "verifies" : "rejects"} the ${fmtBytes(res.signature_bytes)} signature.`);
   });
 }
 
@@ -168,7 +201,7 @@ function renderMldsa(res) {
 
 function fillFlipOptions(layers) {
   const select = $("#slhdsa-flip");
-  const d = layers || SLH_LAYERS[$("#slhdsa-alg").value.slice(-4)];
+  const d = layers || SLH_LAYERS[$("#slhdsa-alg").value];
   const keep = select.value;
   select.textContent = "";
   select.append(el("option", { value: "", text: "No fault" }), el("option", { value: "fors", text: "Flip a byte in FORS" }));
@@ -178,16 +211,24 @@ function fillFlipOptions(layers) {
 
 async function runSlhdsa() {
   const panel = $("#panel-slhdsa");
-  await labRun(panel, async () => {
+  await labRun(panel, async (current) => {
     const flip = $("#slhdsa-flip").value || null;
     const res = await api("POST", "/api/lab/slhdsa", {
       algorithm: $("#slhdsa-alg").value,
       message: $("#slhdsa-msg").value,
       flip,
     });
-    lab.slhRuns.set(res.algorithm, res);
-    fillFlipOptions(res.params.d);
+    lab.slhRuns.set(res.algorithm, res); // a real measurement even if a newer run supersedes it
+    if (!current()) return;
+    if ($("#slhdsa-alg").value === res.algorithm) fillFlipOptions(res.params.d);
     renderSlhdsa(res);
+    const faulty = [
+      ...(res.fors_ok ? [] : ["FORS"]),
+      ...res.layers.filter((l) => !l.ok).map((l) => `layer ${l.index}`),
+    ];
+    const where = faulty.length ? `, fault located in ${faulty.join(", ")}` : "";
+    announce(panel, `${res.algorithm}: ${res.valid ? "valid" : "invalid"} signature${where}; ` +
+      `signed in ${fmtMs(res.sign_ms)}.`);
   });
 }
 
@@ -405,6 +446,7 @@ function anatomyParts(data) {
 
 function renderAnatomy(box, data, { compact = false } = {}) {
   box.textContent = "";
+  box.dataset.role = data.role;
   const parts = anatomyParts(data);
   const bar = byteBar(parts, { caption: `Byte map of ${DOC_NAMES[data.role] || data.role}` });
   const list = el("ol", { class: "segments" });
@@ -427,40 +469,49 @@ function renderAnatomy(box, data, { compact = false } = {}) {
   box.append(figure(`${DOC_NAMES[data.role] || data.role} · ${fmtBytes(data.size)}`, bar, list), note);
 }
 
-async function showAnatomy() {
+// Fetch and draw the selected document; always called inside labRun, which passes `current`.
+async function drawAnatomy(current) {
   const role = $("#anatomy-doc").value;
   if (!role) return;
-  await labRun($("#panel-anatomy"), async () => {
-    renderAnatomy($("#anatomy-result"), await api("GET", `/api/anatomy/${role}`));
-  });
+  const data = await api("GET", `/api/anatomy/${role}`);
+  if (!current()) return;
+  renderAnatomy($("#anatomy-result"), data);
+  const n = data.segments.length;
+  const appended = data.segments.filter((x) => x.kind === "appended").map((x) => `; ${x.label}`);
+  announce($("#panel-anatomy"),
+    `${DOC_NAMES[data.role] || data.role}: ${n} segment${n === 1 ? "" : "s"}, ${fmtBytes(data.size)}${appended.join("")}.`);
+}
+
+function showAnatomy() {
+  return labRun($("#panel-anatomy"), drawAnatomy);
 }
 
 let preferredDoc = null;
 
-async function refreshAnatomyDocs() {
-  const select = $("#anatomy-doc");
-  let docs = {};
-  try {
-    docs = (await api("GET", "/api/state")).documents;
-  } catch (err) {
-    $("#panel-anatomy > .error").textContent = err.message;
-    return;
-  }
-  const roles = ANATOMY_ROLES.filter((r) => docs[r]);
-  const keep = select.value;
-  select.textContent = "";
-  for (const r of roles) select.append(el("option", { value: r, text: DOC_NAMES[r] }));
-  select.value = roles.includes(preferredDoc) ? preferredDoc : roles.includes(keep) ? keep : roles[roles.length > 1 ? 1 : 0] || "";
-  preferredDoc = null;
-  if (!roles.length) {
-    $("#anatomy-result").textContent = "";
-    $("#anatomy-result").append(el("p", { class: "lab-empty", text: "Create the sample contract in the live demo first." }));
-    setLabBusy($("#panel-anatomy"), false);
-    $("#anatomy-form button").disabled = true;
-    select.disabled = true;
-    return;
-  }
-  await showAnatomy();
+// Rebuild the document list from the server state, then draw the selected document.
+function refreshAnatomyDocs() {
+  const panel = $("#panel-anatomy");
+  return labRun(panel, async (current) => {
+    const docs = (await api("GET", "/api/state")).documents;
+    if (!current()) return;
+    const select = $("#anatomy-doc");
+    const roles = ANATOMY_ROLES.filter((r) => docs[r]);
+    const keep = select.value;
+    select.textContent = "";
+    for (const r of roles) select.append(el("option", { value: r, text: DOC_NAMES[r] }));
+    const fallback = roles[roles.length > 1 ? 1 : 0] || "";
+    select.value = roles.includes(preferredDoc) ? preferredDoc : roles.includes(keep) ? keep : fallback;
+    preferredDoc = null;
+    panel.dataset.empty = String(!roles.length);
+    if (!roles.length) {
+      const box = $("#anatomy-result");
+      box.textContent = "";
+      box.append(el("p", { class: "lab-empty", text: "Create the sample contract in the live demo first." }));
+      announce(panel, "No document yet: create the sample contract in the live demo first.");
+      return;
+    }
+    await drawAnatomy(current);
+  });
 }
 
 // Compact byte map in the live demo's verification report; refetched only when the file changes.

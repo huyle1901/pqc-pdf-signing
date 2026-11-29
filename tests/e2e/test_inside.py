@@ -406,3 +406,50 @@ def test_reduced_motion_disables_animation(server, browser):
     )
     assert offset == 0
     reduced.close()
+
+
+def test_keyboard_run_keeps_focus_and_announces_summary(server, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    _open(page, server)
+    button = page.get_by_role("button", name="Sign with the reference implementation")
+    button.focus()
+    with page.expect_response(lambda r: r.url.endswith("/api/lab/mldsa")) as info:
+        page.keyboard.press("Enter")
+    data = info.value.json()
+    _lab_idle(page, "panel-mldsa")
+    assert page.evaluate("document.activeElement === document.querySelector('#mldsa-form button')")
+    status = page.locator("#panel-mldsa > .lab-status")
+    assert status.get_attribute("role") == "status"
+    assert f"accepted after {data['attempt_count']} attempt" in status.text_content()
+    # the result area itself is not a live region; only the short summary is announced
+    assert page.get_attribute("#mldsa-result", "aria-live") is None
+    page.close()
+
+
+def test_anatomy_latest_selection_wins(server, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    _story_to_signed(page, server)
+    click(page, "Shadow update as Mallory")
+    page.get_by_role("button", name="Inside the algorithm").click()
+    page.get_by_role("tab", name="PDF anatomy").click()
+    _lab_idle(page, "panel-anatomy")
+    assert page.input_value("#anatomy-doc") == "shadowed"
+    # the first request is slow and resolves after the second one
+    page.evaluate(
+        """() => {
+            const original = window.fetch;
+            window.fetch = (url, ...rest) => url.includes('/api/anatomy/signed')
+                ? new Promise((resolve) => setTimeout(() => resolve(original(url, ...rest)), 1000))
+                : original(url, ...rest);
+        }"""
+    )
+    page.select_option("#anatomy-doc", "signed")
+    page.select_option("#anatomy-doc", "original")
+    _lab_idle(page, "panel-anatomy")
+    page.wait_for_timeout(1500)  # let the stale response arrive
+    assert page.input_value("#anatomy-doc") == "original"
+    assert page.get_attribute("#anatomy-result", "data-role") == "original"
+    assert page.locator("#anatomy-result .bytebar .seg").count() == 1
+    assert page.get_attribute("#panel-anatomy", "aria-busy") == "false"
+    assert page.inner_text("#panel-anatomy > .error") == ""
+    page.close()
