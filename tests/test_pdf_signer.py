@@ -257,7 +257,7 @@ def test_sign_rejects_mismatched_keypair(contract):
     with UnifiedSigner("ML-DSA-44") as a, UnifiedSigner("ML-DSA-44") as b:
         ka, kb = a.generate_keypair(), b.generate_keypair()
         a.load_keypair(KeyPair("ML-DSA-44", kb.public_key, ka.secret_key))
-        with pytest.raises(ValueError, match="does not match"):
+        with pytest.raises(ValueError, match="self-check"):
             sign_bytes(contract.read_bytes(), a)
 
 

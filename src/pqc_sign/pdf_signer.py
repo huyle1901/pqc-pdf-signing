@@ -28,7 +28,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 
 from pqc_sign.algorithms import get_algorithm
 from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner, fingerprint, load_public_key
@@ -283,7 +284,9 @@ def sign_bytes(
     )
     signature = signer.sign(payload)
     if not signer.verify(payload, signature, kp.public_key):
-        raise ValueError("the public key does not match the secret key; refusing to sign")
+        raise ValueError(
+            "signature self-check failed (faulty signature or mismatched key); refusing to sign"
+        )
     info = SignatureInfo(
         alg=spec.name,
         digest_alg=spec.digest_alg,
@@ -573,3 +576,56 @@ def flip_byte_pdf(src: Path, dst: Path, offset: int | None = None) -> int:
     data[offset] ^= 0x01
     Path(dst).write_bytes(bytes(data))
     return offset
+
+
+def shadow_update_bytes(
+    signed: bytes, find: str = "1,000,000", replace: str = "9,000,000"
+) -> bytes:
+    """Append a real incremental update that rewrites the page text (the "shadow" attack).
+
+    The signature fields and the signed bytes stay untouched, so a plain reader shows
+    ``replace`` while verification reports ``MODIFIED_AFTER_SIGNING``: only the byte-exact
+    comparison of everything after the signed range exposes the extra revision.
+    """
+    try:
+        info = _read_info(signed)
+    except Exception:  # noqa: BLE001 — unreadable input is simply "not signed"
+        info = None
+    if info is None:
+        raise ValueError("the PDF is not signed")
+    writer = PdfWriter(io.BytesIO(signed), incremental=True)
+    changed = False
+    for page in writer.pages:
+        contents = page.get_contents()
+        data = contents.get_data() if contents is not None else b""
+        if find.encode() in data:
+            stream = DecodedStreamObject()
+            stream.set_data(data.replace(find.encode(), replace.encode()))
+            page[NameObject("/Contents")] = writer._add_object(stream)  # noqa: SLF001
+            changed = True
+    if not changed:
+        raise ValueError(f"text {find!r} not found in the page content")
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+class FaultySigner:
+    """Demo double for a fault during signing: one signature byte is flipped.
+
+    Models the fault attacks on SLH-DSA signing (e.g. Rowhammer, 2025): a faulty signature can
+    leak forgeable material, so a signer must verify what it produced before releasing it.
+    ``sign_bytes`` does exactly that and refuses to return a PDF.
+    """
+
+    def __init__(self, signer: UnifiedSigner, layer_offset: int):
+        self._signer = signer
+        self.layer_offset = layer_offset
+        self.keypair = signer.keypair
+        self.spec = signer.spec
+        self.verify = signer.verify
+
+    def sign(self, message: bytes) -> bytes:
+        sig = bytearray(self._signer.sign(message))
+        sig[self.layer_offset % len(sig)] ^= 0x01
+        return bytes(sig)
