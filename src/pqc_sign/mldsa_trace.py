@@ -78,6 +78,20 @@ def _inf_norm(vector) -> int:
     return max(_abs_centered(c) for row in vector.rows() for poly in row for c in poly.coeffs)
 
 
+def params(algorithm: str) -> dict[str, int]:
+    """The ML-DSA parameters the signing loop tests against (FIPS 204, Table 1)."""
+    scheme = _scheme(algorithm)
+    return {
+        "gamma1": scheme.gamma_1,
+        "gamma2": scheme.gamma_2,
+        "beta": scheme.beta,
+        "omega": scheme.omega,
+        "tau": scheme.tau,
+        "k": scheme.k,
+        "l": scheme.l,
+    }
+
+
 def trace_signing(
     algorithm: str,
     message: bytes,

@@ -101,6 +101,10 @@ class VerifyResult:
 _UNKNOWN_CHECKS = {"content_intact": None, "no_extra_data": None, "signer_trusted": None}
 
 
+class SelfCheckError(ValueError):
+    """The signer's own signature failed verification, so no document was produced."""
+
+
 class _Malformed(ValueError):
     """Signature fields are present but unusable."""
 
@@ -284,7 +288,7 @@ def sign_bytes(
     )
     signature = signer.sign(payload)
     if not signer.verify(payload, signature, kp.public_key):
-        raise ValueError(
+        raise SelfCheckError(
             "signature self-check failed (faulty signature or mismatched key); refusing to sign"
         )
     info = SignatureInfo(

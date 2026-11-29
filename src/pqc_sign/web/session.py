@@ -24,12 +24,13 @@ from pypdf.errors import PyPdfError
 from pqc_sign.algorithms import core_algorithms, get_algorithm
 from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner, fingerprint, short_fingerprint
 from pqc_sign.fixtures import CONTRACT_AMOUNT, make_contract_pdf
-from pqc_sign.mldsa_trace import _scheme as _mldsa_scheme
 from pqc_sign.mldsa_trace import hedged_pair, trace_signing
+from pqc_sign.mldsa_trace import params as mldsa_params
 from pqc_sign.pdf_anatomy import segments
 from pqc_sign.pdf_signer import (
     ENCODINGS,
     FaultySigner,
+    SelfCheckError,
     _read_info,
     attack_resign,
     flip_byte_pdf,
@@ -43,6 +44,7 @@ from pqc_sign.slhdsa_trace import PARAMS, trace_signature
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 DERIVED_ROLES = ("tampered", "forged", "shadowed")  # documents derived from "signed"
+DERIVED_STEPS = ("tamper", "forge", "shadow")  # story steps that produce DERIVED_ROLES
 ROLES = ("original", "signed", *DERIVED_ROLES)
 MAX_LAB_MESSAGE_BYTES = 1024
 FAULT_LAB_ALGORITHM = "SLH-DSA-SHA2-128f"
@@ -118,6 +120,7 @@ class DemoSession:
         with UnifiedSigner(CA_ALGORITHM) as ca:  # Bob trusts this CA, not individual keys
             self.ca: KeyPair = ca.generate_keypair()
         self.mallory: KeyPair | None = None
+        self.shadow_supported = False
         self.last_verify: dict | None = None
         self.last_sign: dict | None = None
         self.last_action: dict | None = None
@@ -148,9 +151,10 @@ class DemoSession:
             self._file(role).unlink(missing_ok=True)
         self.steps_done = [s for s in self.steps_done if s not in ("sign", "verify", *roles)]
         if "signed" in roles:
-            self.steps_done = [s for s in self.steps_done if s not in ("tamper", "forge", "shadow")]
+            self.steps_done = [s for s in self.steps_done if s not in DERIVED_STEPS]
             self.mallory = None
             self.last_sign = None
+            self.shadow_supported = False
         self.last_verify = None
 
     @_locked
@@ -176,6 +180,7 @@ class DemoSession:
             "last_sign": self.last_sign,
             "last_action": self.last_action,
             "steps_done": list(self.steps_done),
+            "scenes": {"shadow": self.shadow_supported},
         }
 
     # ------------------------------------------------------------------ step 1
@@ -265,6 +270,11 @@ class DemoSession:
                 signed = sign_bytes(original, s, encoding=encoding, certificate=self.alice_cert)
                 elapsed = _ms(start)
             self._file("signed").write_bytes(signed)
+            try:
+                shadow_update_bytes(signed, CONTRACT_AMOUNT, TAMPERED_AMOUNT)
+                self.shadow_supported = True
+            except ValueError:  # the document has no demo amount to rewrite
+                self.shadow_supported = False
             info = _read_info(signed)
             added = len(signed) - len(original)
             self._done("sign")
@@ -469,10 +479,15 @@ class DemoSession:
 
     @_locked
     def shadow(self) -> dict:
-        if not self._file("signed").exists():
-            raise StepError("Sign as Alice first (step 3).")
+        self._require("original", "key", "signed")
         signed = self._file("signed").read_bytes()
-        shadowed = shadow_update_bytes(signed, CONTRACT_AMOUNT, TAMPERED_AMOUNT)
+        try:
+            shadowed = shadow_update_bytes(signed, CONTRACT_AMOUNT, TAMPERED_AMOUNT)
+        except ValueError:
+            raise ValueError(
+                f"The shadow scene needs the sample contract, which contains the amount "
+                f"{CONTRACT_AMOUNT} (this document does not)"
+            ) from None
         self._file("shadowed").write_bytes(shadowed)
         self._done("shadow")
         self.last_action = {
@@ -487,14 +502,17 @@ class DemoSession:
     def _lab_message(message: str) -> bytes:
         if not isinstance(message, str):
             raise ValueError("message must be a string")
-        data = message.encode()
+        try:
+            data = message.encode()
+        except UnicodeEncodeError:
+            raise ValueError("message must be valid Unicode text") from None
         if len(data) > MAX_LAB_MESSAGE_BYTES:
             raise ValueError(f"message too long: limit is {MAX_LAB_MESSAGE_BYTES} bytes of UTF-8")
         return data
 
     def lab_mldsa(self, algorithm: str, message: str) -> dict:
         data = self._lab_message(message)
-        scheme = _mldsa_scheme(algorithm)  # ValueError unless ML-DSA-44/65/87
+        parameters = mldsa_params(algorithm)  # ValueError unless ML-DSA-44/65/87
         with self._lab_lock:
             trace = trace_signing(algorithm, data)
             with UnifiedSigner(algorithm) as s:
@@ -522,15 +540,7 @@ class DemoSession:
         return {
             "algorithm": algorithm,
             "message_bytes": len(data),
-            "params": {
-                "gamma1": scheme.gamma_1,
-                "gamma2": scheme.gamma_2,
-                "beta": scheme.beta,
-                "omega": scheme.omega,
-                "tau": scheme.tau,
-                "k": scheme.k,
-                "l": scheme.l,
-            },
+            "params": parameters,
             "attempts": attempts,
             "attempt_count": len(attempts),
             "signature_bytes": len(trace.signature),
@@ -553,7 +563,7 @@ class DemoSession:
             return None
         if flip == "fors":
             return "fors"
-        match = re.fullmatch(r"layer:([0-9]+)", flip)
+        match = re.fullmatch(r"layer:([0-9]{1,3})", flip)
         if match is None or int(match.group(1)) >= layers:
             raise ValueError(f"flip must be 'fors' or 'layer:<0..{layers - 1}>', got {flip!r}")
         return f"layer{int(match.group(1))}"
@@ -571,17 +581,17 @@ class DemoSession:
                 start = time.perf_counter_ns()
                 genuine = s.sign(data)
                 sign_ms = _ms(start)
-            shown = genuine
-            flipped = None
-            layout = trace_signature(algorithm, data, genuine, kp.public_key).layout
+            shown, flipped, reference = genuine, None, None
             if part is not None:
+                layout = trace_signature(algorithm, data, genuine, kp.public_key).layout
                 lo, hi = layout[part]
                 offset = (lo + hi) // 2
                 corrupted = bytearray(genuine)
                 corrupted[offset] ^= 0x01
                 shown = bytes(corrupted)
                 flipped = {"target": flip, "offset": offset}
-            trace = trace_signature(algorithm, data, shown, kp.public_key, reference=genuine)
+                reference = genuine
+            trace = trace_signature(algorithm, data, shown, kp.public_key, reference=reference)
         return {
             "algorithm": algorithm,
             "params": {
@@ -625,7 +635,7 @@ class DemoSession:
                     contract = make_contract_pdf(Path(tmp) / "contract.pdf").read_bytes()
                 try:
                     sign_bytes(contract, FaultySigner(s, offset))
-                except ValueError as e:
+                except SelfCheckError as e:
                     reason = str(e)
                 else:
                     raise AssertionError("the faulty signature was released")

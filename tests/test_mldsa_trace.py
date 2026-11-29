@@ -221,3 +221,19 @@ def test_unknown_algorithm_raises_value_error():
         mt.trace_signing("RSA-2048", MESSAGE)
     with pytest.raises(ValueError, match="ML-DSA"):
         mt.hedged_pair("SLH-DSA-SHA2-128f", MESSAGE)
+
+
+def test_params_public_helper():
+    from pqc_sign.mldsa_trace import params
+
+    assert params("ML-DSA-65") == {
+        "gamma1": 1 << 19,
+        "gamma2": 261888,
+        "beta": 196,
+        "omega": 55,
+        "tau": 49,
+        "k": 6,
+        "l": 5,
+    }
+    with pytest.raises(ValueError, match="ML-DSA"):
+        params("SLH-DSA-SHA2-128f")

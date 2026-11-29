@@ -353,11 +353,13 @@ def test_anatomy(session):
 
 
 def test_shadow_needs_signed_document(session):
-    with pytest.raises(StepError, match="Sign as Alice"):
+    with pytest.raises(StepError, match="contract first"):
         session.shadow()
     session.create_contract()
+    with pytest.raises(StepError, match="key first"):
+        session.shadow()
     session.keygen("ML-DSA-44")
-    with pytest.raises(StepError, match="Sign as Alice"):
+    with pytest.raises(StepError, match="Sign the contract as Alice"):
         session.shadow()
 
 
@@ -447,3 +449,93 @@ def test_lab_does_not_block_story(session, monkeypatch):
         release.set()
         t.join(30)
     assert out["attempt_count"] >= 1
+
+
+def test_shadow_scene_flag_and_demo_level_error(session, tmp_path):
+    assert session.state()["scenes"] == {"shadow": False}
+    session.create_contract()
+    session.keygen("ML-DSA-44")
+    assert session.state()["scenes"] == {"shadow": False}
+    session.sign()
+    assert session.state()["scenes"] == {"shadow": True}
+    session.create_contract()
+    assert session.state()["scenes"] == {"shadow": False}
+    pdf = make_synthetic_pdf(tmp_path / "u.pdf", 20_000)
+    session.upload("invoice.pdf", pdf.read_bytes())
+    session.keygen("ML-DSA-44")
+    session.sign()
+    assert session.state()["scenes"] == {"shadow": False}
+    with pytest.raises(ValueError, match="needs the sample contract.*1,000,000") as e:
+        session.shadow()
+    assert not isinstance(e.value, StepError)
+    assert "shadowed" not in session.state()["documents"]
+
+
+def test_lab_message_rejects_lone_surrogate(session):
+    with pytest.raises(ValueError, match="valid Unicode"):
+        session.lab_mldsa("ML-DSA-44", "\ud800")
+
+
+def test_lab_slhdsa_flip_digits_capped(session):
+    with pytest.raises(ValueError, match="flip"):
+        session.lab_slhdsa("SLH-DSA-SHA2-128f", "m", flip="layer:" + "9" * 40)
+
+
+def test_fault_other_value_errors_propagate(session, monkeypatch):
+    import pqc_sign.web.session as mod
+
+    def boom(*args, **kwargs):
+        raise ValueError("something else")
+
+    monkeypatch.setattr(mod, "sign_bytes", boom)
+    with pytest.raises(ValueError, match="something else"):
+        session.fault()
+
+
+def test_lab_slhdsa_does_not_block_story(session, monkeypatch):
+    import threading
+
+    import pqc_sign.web.session as mod
+
+    started, release = threading.Event(), threading.Event()
+    real = mod.trace_signature
+
+    def slow(*args, **kwargs):
+        started.set()
+        assert release.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mod, "trace_signature", slow)
+    out = {}
+    t = threading.Thread(target=lambda: out.update(session.lab_slhdsa("SLH-DSA-SHA2-128f", "x")))
+    t.start()
+    try:
+        assert started.wait(30)
+        assert session.state()["documents"] == {}
+        session.create_contract()
+    finally:
+        release.set()
+        t.join(30)
+    assert out["valid"] is True
+
+
+@pytest.mark.parametrize("lab", ["mldsa", "slhdsa"])
+def test_lab_completes_while_story_lock_is_held(session, lab):
+    import threading
+
+    done = threading.Event()
+    out = {}
+
+    def run():
+        if lab == "mldsa":
+            out.update(session.lab_mldsa("ML-DSA-44", "x"))
+        else:
+            out.update(session.lab_slhdsa("SLH-DSA-SHA2-128f", "x"))
+        done.set()
+
+    with session._lock:  # a long story action is in progress
+        t = threading.Thread(target=run)
+        t.start()
+        assert done.wait(60)
+    t.join(30)
+    assert out

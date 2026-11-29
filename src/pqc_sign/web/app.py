@@ -21,6 +21,7 @@ from pqc_sign.web import session as session_mod
 from pqc_sign.web.session import ROLES, DemoSession, StepError, UploadTooLarge
 
 STATIC_DIR = Path(__file__).parent / "static"
+MAX_JSON_BODY_BYTES = 64 * 1024
 
 
 class KeygenBody(BaseModel):
@@ -76,12 +77,27 @@ def create_app(workdir: Path | None = None) -> FastAPI:
         if request.method != "GET" and origin:
             if urlparse(origin).netloc != request.headers.get("host", ""):
                 return JSONResponse({"error": "cross-origin request refused"}, status_code=403)
-        # Refuse oversized uploads from the declared length, before the body is read.
-        if request.url.path == "/api/upload":
+        # One body-size rule for every POST: uploads get the file limit, everything else a
+        # small JSON limit. The declared length is refused first; undeclared (chunked) bodies
+        # are counted while they are read.
+        if request.method == "POST" and request.url.path.startswith("/api/"):
+            if request.url.path == "/api/upload":
+                limit = session_mod.MAX_UPLOAD_BYTES + 64 * 1024
+                mb = session_mod.MAX_UPLOAD_BYTES // (1024 * 1024)
+                message = f"file too large: limit is {mb} MB"
+            else:
+                limit = MAX_JSON_BODY_BYTES
+                message = f"request too large: limit is {MAX_JSON_BODY_BYTES // 1024} KiB"
             declared = request.headers.get("content-length", "")
-            if declared.isdigit() and int(declared) > session_mod.MAX_UPLOAD_BYTES + 64 * 1024:
-                limit = session_mod.MAX_UPLOAD_BYTES // (1024 * 1024)
-                return JSONResponse({"error": f"file too large: limit is {limit} MB"}, 413)
+            if declared.isdigit() and int(declared) > limit:
+                return JSONResponse({"error": message}, 413)
+            if not declared and request.url.path != "/api/upload":
+                body = b""
+                async for chunk in request.stream():
+                    body += chunk
+                    if len(body) > limit:
+                        return JSONResponse({"error": message}, 413)
+                request._body = body  # noqa: SLF001 — replayed to the route by Starlette
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
             # always revalidate: after an update the browser must not run a stale app.js

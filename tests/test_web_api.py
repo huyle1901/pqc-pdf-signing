@@ -239,7 +239,7 @@ def test_shadow_flow_over_http(client):
     client.post("/api/contract")
     client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
     r = client.post("/api/shadow")
-    assert r.status_code == 409 and "Sign as Alice" in r.json()["error"]
+    assert r.status_code == 409 and "Sign the contract as Alice" in r.json()["error"]
     client.post("/api/sign", json={})
     assert client.post("/api/shadow").json()["added_bytes"] > 0
     v = client.post("/api/verify", json={"document": "shadowed"}).json()
@@ -260,3 +260,38 @@ def test_fault_over_http(client):
     body = r.json()
     assert body["caught"] is True and body["written"] is False
     assert client.get("/api/state").json()["documents"] == before
+
+
+def test_json_routes_reject_oversized_bodies_413(client):
+    huge = {"algorithm": "ML-DSA-44", "message": "a" * (64 * 1024 + 1)}
+    for path in ("/api/lab/mldsa", "/api/lab/slhdsa", "/api/keygen", "/api/verify"):
+        r = client.post(path, json=huge)
+        assert r.status_code == 413 and "64 KiB" in r.json()["error"], path
+    r = client.post(
+        "/api/lab/mldsa",
+        content=b"{}",
+        headers={"Content-Length": str(10**9), "Content-Type": "application/json"},
+    )
+    assert r.status_code == 413
+
+
+def test_undeclared_chunked_bodies_are_counted_and_replayed(client):
+    def chunks(total):
+        for _ in range(total // 1024):
+            yield b" " * 1024
+
+    r = client.post(
+        "/api/lab/mldsa", content=chunks(80 * 1024), headers={"Content-Type": "application/json"}
+    )
+    assert r.status_code == 413
+
+    def small():
+        yield b'{"algorithm": "ML-DSA-44",'
+        yield b' "message": "hi"}'
+
+    r = client.post("/api/lab/mldsa", content=small(), headers={"Content-Type": "application/json"})
+    assert r.status_code == 200 and r.json()["message_bytes"] == 2
+
+
+def test_state_reports_shadow_scene(client):
+    assert client.get("/api/state").json()["scenes"] == {"shadow": False}
