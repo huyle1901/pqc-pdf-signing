@@ -86,24 +86,36 @@ def test_any_byte_change_is_rejected(name, signed):
     assert st.trace_signature(name, MESSAGE + b"!", sig, pk).valid is False
 
 
-@pytest.mark.parametrize("name", ["SLH-DSA-SHA2-128f", "SLH-DSA-SHAKE-128f", "SLH-DSA-SHA2-192f"])
+@pytest.mark.parametrize("name", SETS)
 def test_one_byte_change_is_located(name, signed):
     pk, sig, ref = signed[name]
     tr0 = st.trace_signature(name, MESSAGE, sig, pk)
-    for i in range(st.PARAMS[name].d):
+    d = st.PARAMS[name].d
+    for i in range(d):
         lo, hi = tr0.layout[f"layer{i}"]
         bad = bytearray(sig)
         bad[(lo + hi) // 2] ^= 1
         tr = st.trace_signature(name, MESSAGE, bytes(bad), pk, reference=sig)
-        assert tr.valid is False and tr.layers[i].ok is False and tr.fors_ok is True
-        assert all(layer.ok for layer in tr.layers[:i])
+        assert tr.valid is False and tr.fors_ok is True
+        assert [layer.ok for layer in tr.layers] == [j != i for j in range(d)]
     lo, hi = tr0.layout["fors"]
     bad = bytearray(sig)
     bad[lo + 5] ^= 1
     tr = st.trace_signature(name, MESSAGE, bytes(bad), pk, reference=sig)
     assert tr.fors_ok is False and tr.valid is False
-    # a different signature of the same message goes through different leaves but is valid
+    assert all(layer.ok for layer in tr.layers)
+    # a different signature of the same message is valid in its own right
     assert st.trace_signature(name, MESSAGE, ref, pk).valid is True
+
+
+def test_reference_with_other_randomness_is_ignored(signed):
+    name = "SLH-DSA-SHA2-128f"
+    pk, sig, other = signed[name]
+    assert st.trace_signature(name, MESSAGE, sig, pk, reference=other).valid
+    bad = bytearray(sig)
+    bad[40] ^= 1
+    tr = st.trace_signature(name, MESSAGE, bytes(bad), pk, reference=other)
+    assert not tr.valid and not tr.fors_ok and not any(layer.ok for layer in tr.layers)
 
 
 def test_without_reference_ok_equals_valid(signed):

@@ -9,9 +9,13 @@ genuine liboqs signatures of every registry set and to reject any one-byte chang
 
 ``Layer.ok`` semantics. Only the top root is comparable with a public value (``PK.root``), so a
 single signature cannot tell which layer was damaged. With ``reference`` (a known-good signature
-of the same message and key) a layer is ``ok`` when its recomputed XMSS root equals the root the
-reference produced at that layer, and ``fors_ok`` when the recomputed FORS public key equals the
-reference's. Without a reference every layer and ``fors_ok`` simply carry ``valid``.
+of the same message and key) faults are localised: layer j is ``ok`` when its signature bytes,
+fed with the *reference's* input for that layer (its FORS public key for layer 0, its layer j-1
+root otherwise), reproduce the reference's layer-j root, so one damaged layer does not turn the
+layers above it red. ``fors_ok`` is the same comparison for the FORS public key. Without a
+usable reference every layer and ``fors_ok`` simply carry ``valid``. A reference is unusable, and
+ignored, when it has the wrong length or was randomised differently (another R gives another
+``idx_tree`` / ``idx_leaf``, hence another path).
 """
 
 from __future__ import annotations
@@ -180,7 +184,10 @@ class _Sha2:
         return _mgf1(lambda x: self._big(x).digest(), r + seed + inner, self.p.m)
 
 
-def hash_family(p: SlhParams) -> _Shake | _Sha2:
+HashFamily = _Shake | _Sha2
+
+
+def hash_family(p: SlhParams) -> HashFamily:
     return _Shake(p) if p.family == "shake" else _Sha2(p)
 
 
@@ -214,14 +221,16 @@ def split_digest(p: SlhParams, digest: bytes) -> tuple[int, int, bytes]:
     return idx_tree, idx_leaf, md
 
 
-def _chain(hf, p: SlhParams, x: bytes, start: int, steps: int, seed: bytes, adrs: Adrs) -> bytes:
+def _chain(hf: HashFamily, x: bytes, start: int, steps: int, seed: bytes, adrs: Adrs) -> bytes:
     for j in range(start, start + steps):
         adrs.w3 = j
         x = hf.F(seed, adrs, x)
     return x
 
 
-def _wots_pk_from_sig(hf, p: SlhParams, sig: bytes, msg: bytes, seed: bytes, adrs: Adrs) -> bytes:
+def _wots_pk_from_sig(
+    hf: HashFamily, p: SlhParams, sig: bytes, msg: bytes, seed: bytes, adrs: Adrs
+) -> bytes:
     digits = base_2b(msg, LG_W, p.len1)
     csum = sum(W - 1 - x for x in digits) << ((8 - ((3 * LG_W) % 8)) % 8)
     digits += base_2b(csum.to_bytes((3 * LG_W + 7) // 8, "big"), LG_W, 3)
@@ -229,12 +238,12 @@ def _wots_pk_from_sig(hf, p: SlhParams, sig: bytes, msg: bytes, seed: bytes, adr
     tmp = b""
     for i, digit in enumerate(digits):
         a = Adrs(adrs.layer, adrs.tree, WOTS_HASH, keypair, i, 0)
-        tmp += _chain(hf, p, sig[i * p.n : (i + 1) * p.n], digit, W - 1 - digit, seed, a)
+        tmp += _chain(hf, sig[i * p.n : (i + 1) * p.n], digit, W - 1 - digit, seed, a)
     return hf.Tl(seed, adrs.retyped(WOTS_PK, keypair), tmp)
 
 
 def _xmss_pk_from_sig(
-    hf, p: SlhParams, idx: int, sig: bytes, msg: bytes, seed: bytes, adrs: Adrs
+    hf: HashFamily, p: SlhParams, idx: int, sig: bytes, msg: bytes, seed: bytes, adrs: Adrs
 ) -> bytes:
     wots_len = p.len * p.n
     node = _wots_pk_from_sig(
@@ -254,7 +263,9 @@ def _xmss_pk_from_sig(
     return node
 
 
-def _fors_pk_from_sig(hf, p: SlhParams, sig: bytes, md: bytes, seed: bytes, adrs: Adrs) -> bytes:
+def _fors_pk_from_sig(
+    hf: HashFamily, p: SlhParams, sig: bytes, md: bytes, seed: bytes, adrs: Adrs
+) -> bytes:
     indices = base_2b(md, p.a, p.k)
     keypair = adrs.w1
     roots = b""
@@ -300,7 +311,14 @@ class _Replay:
     valid: bool
 
 
-def _replay(p: SlhParams, message: bytes, sig: bytes, pk: bytes, layout) -> _Replay:
+def _replay(
+    p: SlhParams,
+    message: bytes,
+    sig: bytes,
+    pk: bytes,
+    layout: dict[str, tuple[int, int]],
+    anchor: _Replay | None = None,
+) -> _Replay:
     hf = hash_family(p)
     seed, root = pk[: p.n], pk[p.n :]
     r = sig[: p.n]
@@ -310,13 +328,15 @@ def _replay(p: SlhParams, message: bytes, sig: bytes, pk: bytes, layout) -> _Rep
     adrs = Adrs(0, tree, FORS_TREE, leaf)
     lo, hi = layout["fors"]
     fors_pk = _fors_pk_from_sig(hf, p, sig[lo:hi], md, seed, adrs)
-    node = fors_pk
+    node = fors_pk if anchor is None else anchor.fors_pk
     trees, roots = [], []
     for j in range(p.d):
         lo, hi = layout[f"layer{j}"]
         trees.append((tree, leaf))
         node = _xmss_pk_from_sig(hf, p, leaf, sig[lo:hi], node, seed, Adrs(j, tree))
         roots.append(node)
+        if anchor is not None:
+            node = anchor.roots[j]
         leaf = tree % (1 << p.hp)
         tree >>= p.hp
     return _Replay(idx_tree, idx_leaf, trees, fors_pk, roots, node == root)
@@ -338,9 +358,9 @@ def trace_signature(
     """
     for value in (message, signature, public_key):
         if not isinstance(value, (bytes, bytearray)):
-            raise ValueError("message, signature and public_key must be bytes")
+            raise ValueError("message, signature and public_key must be bytes-like")
     if reference is not None and not isinstance(reference, (bytes, bytearray)):
-        raise ValueError("reference must be bytes or None")
+        raise ValueError("reference must be bytes-like or None")
     get_algorithm(algorithm)  # unknown name -> ValueError
     p = PARAMS.get(algorithm)
     if p is None:
@@ -350,10 +370,15 @@ def trace_signature(
         return PathTrace(algorithm, 0, 0, [], False, False, {"error": (0, 0)})
     layout = _layout(p)
     run = _replay(p, message, signature, public_key, layout)
+    ref = None
     if reference is not None and len(reference) == p.sig_len:
         ref = _replay(p, message, bytes(reference), public_key, layout)
+        if (ref.idx_tree, ref.idx_leaf) != (run.idx_tree, run.idx_leaf):
+            ref = None
+    if ref is not None:
+        local = _replay(p, message, signature, public_key, layout, anchor=ref)
         fors_ok = run.fors_pk == ref.fors_pk
-        oks = [a == b for a, b in zip(run.roots, ref.roots, strict=True)]
+        oks = [a == b for a, b in zip(local.roots, ref.roots, strict=True)]
     else:
         fors_ok = run.valid
         oks = [run.valid] * p.d
