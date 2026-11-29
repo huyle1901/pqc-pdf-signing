@@ -280,7 +280,8 @@ tested end-to-end with Playwright.
 | | SLH-DSA-SHA2-256s | 29,792 B signature (level 5) |
 | | SLH-DSA-SHA2-256f | 49,856 B — the largest **[Implementer's call: added]** |
 | | HashSLH-DSA-SHA2-128f (SHA-256 pre-hash) | Experiment 2A only |
-| Hybrid | Hybrid-ECDSA-P256+ML-DSA-44 | Simplified composite; `nist_level` 2 comes from ML-DSA-44 only (ECDSA is not quantum-resistant) |
+| Hybrid | Hybrid-ECDSA-P256+ML-DSA-44 | Simplified composite (non-RFC encoding, kept as the original scheme); `nist_level` 2 comes from ML-DSA-44 only (ECDSA is not quantum-resistant) |
+| | Composite-ML-DSA-65-ECDSA-P256 | RFC 10073 `id-MLDSA65-ECDSA-P256-SHA512` (OID 1.3.6.1.5.5.7.6.45), RFC key/signature encodings, verified against the Appendix E vector; `nist_level` 3 comes from ML-DSA-65 only **[Added in S7]** |
 
 ## 8. Changes from the original team plan — tell TV2 and TV3
 
