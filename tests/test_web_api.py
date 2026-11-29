@@ -240,6 +240,15 @@ def test_anatomy_api(client):
     assert r.status_code == 200 and r.json()["segments"]
 
 
+def test_anatomy_marks_over_http(client):
+    client.post("/api/contract")
+    client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    client.post("/api/sign", json={})
+    offset = client.post("/api/tamper").json()["offset"]
+    assert client.get("/api/anatomy/signed").json()["marks"] == []
+    assert [m["offset"] for m in client.get("/api/anatomy/tampered").json()["marks"]] == [offset]
+
+
 def test_shadow_flow_over_http(client):
     assert client.post("/api/shadow").status_code == 409
     client.post("/api/contract")

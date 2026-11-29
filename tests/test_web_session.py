@@ -558,3 +558,31 @@ def test_sign_never_depends_on_the_shadow_scene(session, tmp_path):
     assert st["scenes"] == {"shadow": False}
     with pytest.raises(ValueError, match="shadow scene needs"):
         session.shadow()
+
+
+def _signed_session(session, algorithm="ML-DSA-44"):
+    session.create_contract()
+    session.keygen(algorithm)
+    session.sign()
+
+
+def test_anatomy_marks_the_tamper_offset_only_on_the_tampered_document(session):
+    _signed_session(session)
+    offset = session.tamper()["offset"]
+    marks = session.anatomy("tampered")["marks"]
+    assert [m["offset"] for m in marks] == [offset]
+    assert str(offset) in marks[0]["label"] or f"{offset:,}" in marks[0]["label"]
+    assert session.anatomy("signed")["marks"] == []
+    assert session.anatomy("original")["marks"] == []
+    session.sign()  # a new signature drops the tampered copy and its marker
+    session.tamper()
+    assert session.anatomy("tampered")["marks"][0]["offset"] == session.last_action["offset"]
+
+
+def test_anatomy_marks_the_flipped_byte_of_an_upload(session, tmp_path):
+    pdf = make_synthetic_pdf(tmp_path / "u.pdf", 20_000)
+    session.upload("invoice.pdf", pdf.read_bytes())
+    session.keygen("ML-DSA-44")
+    session.sign()
+    offset = session.tamper()["offset"]
+    assert [m["offset"] for m in session.anatomy("tampered")["marks"]] == [offset]

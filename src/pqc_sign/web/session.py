@@ -121,6 +121,7 @@ class DemoSession:
             self.ca: KeyPair = ca.generate_keypair()
         self.mallory: KeyPair | None = None
         self.shadow_supported = False
+        self.tamper_offset: int | None = None
         self.last_verify: dict | None = None
         self.last_sign: dict | None = None
         self.last_action: dict | None = None
@@ -149,6 +150,8 @@ class DemoSession:
     def _clear(self, *roles: str) -> None:
         for role in roles:
             self._file(role).unlink(missing_ok=True)
+        if "tampered" in roles:
+            self.tamper_offset = None
         self.steps_done = [s for s in self.steps_done if s not in ("sign", "verify", *roles)]
         if "signed" in roles:
             self.steps_done = [s for s in self.steps_done if s not in DERIVED_STEPS]
@@ -347,6 +350,7 @@ class DemoSession:
             except ValueError:
                 offset = flip_byte_pdf(src, dst)
                 detail = "Mallory flipped one byte of the signed content"
+            self.tamper_offset = offset
             self._done("tamper")
             self.last_action = {
                 "action": "tamper",
@@ -470,7 +474,15 @@ class DemoSession:
     @_locked
     def anatomy(self, role: str) -> dict:
         data = self.path_for(role).read_bytes()
-        return {"role": role, "size": len(data), "segments": segments(data)}
+        marks = []
+        if role == "tampered" and self.tamper_offset is not None:
+            marks.append(
+                {
+                    "offset": self.tamper_offset,
+                    "label": f"Tampered byte at offset {self.tamper_offset:,}",
+                }
+            )
+        return {"role": role, "size": len(data), "segments": segments(data), "marks": marks}
 
     @_locked
     def shadow(self) -> dict:

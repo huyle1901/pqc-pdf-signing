@@ -27,7 +27,7 @@ def segments(data: bytes) -> list[dict]:
     except Exception:  # noqa: BLE001 — unsigned/unparseable files are shown as a single block
         return whole
 
-    out = [_seg("original", 0, length, f"Signed content ({length:,} B)")]
+    out = [_seg("original", 0, length, f"Signed range, bytes 0–{length - 1:,} ({length:,} B)")]
     end = length + len(update)
     if data[length:end] != update:  # not our canonical update: everything after is unexplained
         return out + [_seg("appended", length, len(data), _garbled(len(data) - length))]

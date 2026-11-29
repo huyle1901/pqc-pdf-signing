@@ -53,7 +53,8 @@ def test_segments_contiguous_and_typed(contract, signer):
         _assert_contiguous(segs, len(signed))
         assert [s["kind"] for s in segs] == ["original", "update", "signature", "update"]
         assert segs[0]["end"] == len(contract)
-        assert segs[0]["label"].startswith("Signed content")
+        n = len(contract)
+        assert segs[0]["label"] == f"Signed range, bytes 0–{n - 1:,} ({n:,} B)"
 
 
 @pytest.mark.parametrize("enc", ["base64", "binary"])

@@ -92,7 +92,8 @@ async function api(method, path, body) {
 // A bar of contiguous byte ranges, each part's width proportional to its size.
 // parts: [{start, end, label, cls, title?}]. Every part is focusable when `focusable` is set,
 // and its label shows on hover and focus; a text list for screen readers sits beside it.
-function byteBar(parts, { focusable = true, caption = "Byte layout" } = {}) {
+// marks: [{offset, label}] draw a labelled marker at that byte, inside the part that holds it.
+function byteBar(parts, { focusable = true, caption = "Byte layout", marks = [] } = {}) {
   const total = parts.reduce((s, p) => s + (p.end - p.start), 0) || 1;
   const bar = el("div", { class: "bytebar", role: "list", "aria-label": caption });
   let at = 0;
@@ -108,6 +109,13 @@ function byteBar(parts, { focusable = true, caption = "Byte layout" } = {}) {
     const centre = (at + size / 2) / total;
     tip.classList.add(centre < 0.3 ? "left" : centre > 0.7 ? "right" : "mid");
     seg.append(tip);
+    for (const m of marks) {
+      if (m.offset < p.start || m.offset >= p.end) continue;
+      const mark = el("span", { class: "bar-mark", role: "img", "aria-label": m.label });
+      mark.style.left = `${((m.offset - p.start + 0.5) / size) * 100}%`;
+      seg.append(mark);
+      bar.classList.add("has-marks");
+    }
     bar.append(seg);
     at += size;
   }

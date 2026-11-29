@@ -7,6 +7,7 @@ views are checked for truthfulness, not just for rendering something.
 from __future__ import annotations
 
 import io
+import re
 
 import pytest
 from pypdf import PdfWriter
@@ -208,6 +209,43 @@ def test_anatomy_bar_segments(server, browser):
     _lab_idle(page, "panel-anatomy")
     assert page.locator("#anatomy-result .bytebar .seg").count() == 1
     assert "not signed" in page.inner_text("#anatomy-result")
+    page.close()
+
+
+def _assert_mark(box, offset: int) -> None:
+    """The byte bar in ``box`` carries one marker, labelled and placed inside its segment."""
+    marks = box.locator(".bytebar .bar-mark")
+    assert marks.count() == 1
+    assert str(offset) in marks.first.get_attribute("aria-label").replace(",", "")
+    seg = box.locator(".bytebar .seg:has(.bar-mark)")
+    start, end = (
+        int(v.replace(",", ""))
+        for v in re.findall(r"bytes ([\d,]+)–([\d,]+)", seg.get_attribute("aria-label"))[-1]
+    )
+    assert start <= offset <= end
+    assert box.locator("ol.segments li.mark").count() == 1
+
+
+def test_tamper_offset_is_marked_on_the_byte_map(server, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    _story_to_signed(page, server)
+    with page.expect_response(lambda r: r.url.endswith("/api/tamper")) as tamper:
+        click(page, "Change 1,000,000 to 9,000,000")
+    offset = tamper.value.json()["offset"]
+    click(page, "Verify as Bob")
+    page.wait_for_selector("#verify-map .bar-mark")
+    _assert_mark(page.locator("#verify-map"), offset)
+
+    page.get_by_role("button", name="Inside the algorithm").click()
+    with page.expect_response(lambda r: "/api/anatomy/tampered" in r.url) as info:
+        page.get_by_role("tab", name="PDF anatomy").click()
+    data = info.value.json()
+    _lab_idle(page, "panel-anatomy")
+    assert [m["offset"] for m in data["marks"]] == [offset]
+    _assert_mark(page.locator("#anatomy-result"), offset)
+    page.select_option("#anatomy-doc", "signed")
+    _lab_idle(page, "panel-anatomy")
+    assert page.locator("#anatomy-result .bar-mark").count() == 0
     page.close()
 
 

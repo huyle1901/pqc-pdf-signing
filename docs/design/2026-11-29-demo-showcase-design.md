@@ -98,8 +98,7 @@ the hypertree, gate lights, byte map and charts.
    recompute H_msg (FIPS 205 Alg. 19) to obtain the real `idx_tree` / `idx_leaf`, and animate
    that path up the hypertree; toggle 128s vs 128f to show why small is slow.
 3. **PDF anatomy**: byte map of the signed file (original bytes, canonical update, signature),
-   with the tamper offset marked. The tamper-offset marker is deferred: the byte map shows
-   segments, and the shadow scene's appended bytes are marked.
+   with the tamper offset marked.
 4. **Two new attack scenes from recent work**: (a) shadow incremental update rewriting the page
    → `MODIFIED_AFTER_SIGNING` (the attack our canonical update blocks); (b) simulated fault
    during SLH-DSA signing (SLasH-DSA, 2025) caught by verify-after-sign before the PDF is

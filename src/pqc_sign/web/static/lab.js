@@ -496,13 +496,21 @@ function renderAnatomy(box, data, { compact = false } = {}) {
   box.textContent = "";
   box.dataset.role = data.role;
   const parts = anatomyParts(data);
-  const bar = byteBar(parts, { caption: `Byte map of ${DOC_NAMES[data.role] || data.role}` });
+  const marks = data.marks || [];
+  const bar = byteBar(parts, { caption: `Byte map of ${DOC_NAMES[data.role] || data.role}`, marks });
   const list = el("ol", { class: "segments" });
   for (const p of parts) {
     list.append(el("li", { class: p.cls, "data-kind": p.kind },
       el("span", { class: "swatch", "aria-hidden": "true" }),
       el("span", { class: "lg-label", text: p.label }),
       el("span", { class: "lg-size", text: `bytes ${fmtInt(p.start)}–${fmtInt(p.end - 1)}` })));
+    for (const m of marks) {
+      if (m.offset < p.start || m.offset >= p.end) continue;
+      list.append(el("li", { class: "mark" },
+        el("span", { class: "swatch", "aria-hidden": "true" }),
+        el("span", { class: "lg-label", text: m.label }),
+        el("span", { class: "lg-size", text: `byte ${fmtInt(m.offset)}` })));
+    }
   }
   if (compact) {
     box.append(el("p", { class: "map-h", text: `File layout · ${fmtBytes(data.size)}` }), bar, list);
@@ -527,7 +535,7 @@ async function drawAnatomy(current) {
   const n = data.segments.length;
   const appended = data.segments.filter((x) => x.kind === "appended").map((x) => `; ${x.label}`);
   announce($("#panel-anatomy"),
-    `${DOC_NAMES[data.role] || data.role}: ${n} segment${n === 1 ? "" : "s"}, ${fmtBytes(data.size)}${appended.join("")}.`);
+    `${DOC_NAMES[data.role] || data.role}: ${n} segment${n === 1 ? "" : "s"}, ${fmtBytes(data.size)}${appended.join("")}${(data.marks || []).map((m) => `; ${m.label}`).join("")}.`);
 }
 
 function showAnatomy() {
