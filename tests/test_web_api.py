@@ -207,7 +207,7 @@ def test_lab_mldsa_api_errors(client):
     big = {"algorithm": "ML-DSA-44", "message": "a" * 1025}
     r = client.post("/api/lab/mldsa", json=big)
     assert r.status_code == 400 and "1024" in r.json()["error"]
-    assert client.post("/api/lab/mldsa", json={"algorithm": "ML-DSA-44"}).status_code == 422
+    assert client.post("/api/lab/mldsa", json={"algorithm": "ML-DSA-44"}).status_code == 400
     r = client.post("/api/lab/mldsa", json=big, headers={"Origin": "http://evil.example"})
     assert r.status_code == 403
 
@@ -322,3 +322,25 @@ def test_normal_upload_still_works_after_limit_change(client, tmp_path):
     pdf = make_synthetic_pdf(tmp_path / "n.pdf", 200_000).read_bytes()
     r = client.post("/api/upload", files={"file": ("n.pdf", pdf, "application/pdf")})
     assert r.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "field"),
+    [
+        ("/api/keygen", {}, "algorithm"),
+        ("/api/keygen", {"algorithm": 5}, "algorithm"),
+        ("/api/verify", {"document": None}, "document"),
+        ("/api/lab/slhdsa", {"algorithm": "SLH-DSA-SHA2-128f"}, "message"),
+    ],
+)
+def test_invalid_body_uses_the_error_shape(client, path, body, field):
+    r = client.post(path, json=body)
+    assert r.status_code == 400
+    assert list(r.json()) == ["error"] and r.json()["error"].startswith(f"{field}: ")
+
+
+def test_malformed_json_uses_the_error_shape(client):
+    r = client.post(
+        "/api/keygen", content=b"{not json", headers={"content-type": "application/json"}
+    )
+    assert r.status_code == 400 and list(r.json()) == ["error"]

@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -106,6 +107,12 @@ def create_app(workdir: Path | None = None) -> FastAPI:
     @app.exception_handler(UploadTooLarge)
     async def _too_large(_: Request, exc: UploadTooLarge) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=413)
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
+        first = exc.errors()[0]
+        field = ".".join(str(p) for p in first["loc"] if p != "body" and not isinstance(p, int))
+        return JSONResponse({"error": f"{field or 'request body'}: {first['msg']}"}, 400)
 
     @app.exception_handler(ValueError)
     async def _value(_: Request, exc: ValueError) -> JSONResponse:
