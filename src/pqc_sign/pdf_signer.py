@@ -615,7 +615,9 @@ class FaultySigner:
 
     Models the fault attacks on SLH-DSA signing (e.g. Rowhammer, 2025): a faulty signature can
     leak forgeable material, so a signer must verify what it produced before releasing it.
-    ``sign_bytes`` does exactly that and refuses to return a PDF.
+    ``sign_bytes`` does exactly that and refuses to return a PDF. This is a demonstration
+    double: it exposes only the attributes ``sign_bytes`` uses (``keypair``, ``spec``,
+    ``sign``, ``verify``), not the full ``UnifiedSigner`` interface.
     """
 
     def __init__(self, signer: UnifiedSigner, layer_offset: int):
@@ -627,5 +629,9 @@ class FaultySigner:
 
     def sign(self, message: bytes) -> bytes:
         sig = bytearray(self._signer.sign(message))
-        sig[self.layer_offset % len(sig)] ^= 0x01
+        if not 0 <= self.layer_offset < len(sig):
+            raise ValueError(
+                f"layer_offset {self.layer_offset} is outside the signature (0..{len(sig)})"
+            )
+        sig[self.layer_offset] ^= 0x01
         return bytes(sig)

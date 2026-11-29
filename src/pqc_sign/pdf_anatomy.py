@@ -15,6 +15,8 @@ def _seg(kind: str, start: int, end: int, label: str) -> dict:
 
 def segments(data: bytes) -> list[dict]:
     """Contiguous segments covering ``data``: original, update, signature, appended."""
+    if not data:
+        return []
     whole = [_seg("original", 0, len(data), f"Original file ({len(data):,} B)")]
     try:
         info = _read_info(data)
@@ -28,7 +30,7 @@ def segments(data: bytes) -> list[dict]:
     out = [_seg("original", 0, length, f"Signed content ({length:,} B)")]
     end = length + len(update)
     if data[length:end] != update:  # not our canonical update: everything after is unexplained
-        return out + [_seg("appended", length, len(data), _appended(len(data) - length))]
+        return out + [_seg("appended", length, len(data), _garbled(len(data) - length))]
 
     if info.encoding == "base64":
         marker = b"/PQC_Signature ("
@@ -57,3 +59,7 @@ def segments(data: bytes) -> list[dict]:
 
 def _appended(size: int) -> str:
     return f"Appended after the signature update ({size:,} B)"
+
+
+def _garbled(size: int) -> str:
+    return f"Bytes after the signed content that are not the canonical update ({size:,} B)"

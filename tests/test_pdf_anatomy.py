@@ -110,13 +110,35 @@ def test_faulty_signature_is_caught_before_writing(contract, alg):
             sign_bytes(contract, FaultySigner(s, layer_offset=100))
 
 
-def test_faulty_signer_flips_exactly_one_byte():
+def test_faulty_signer_flips_exactly_one_byte(monkeypatch):
     with UnifiedSigner("ML-DSA-44") as s:
         s.generate_keypair()
-        faulty = FaultySigner(s, layer_offset=5)
-        good, bad = s.sign(b"m"), faulty.sign(b"m")
-        assert faulty.keypair is s.keypair and faulty.spec is s.spec
-        assert faulty.verify(b"m", good, s.keypair.public_key)
-        # ML-DSA signing is randomised, so compare against a fresh flip of the same signature
-        assert len(bad) == len(good)
+        genuine = []
+        real_sign = s.sign
+
+        def capture(message):
+            genuine.append(real_sign(message))
+            return genuine[-1]
+
+        monkeypatch.setattr(s, "sign", capture)
+        bad = FaultySigner(s, layer_offset=5).sign(b"m")
+        diff = [i for i, (a, b) in enumerate(zip(genuine[0], bad, strict=True)) if a != b]
+        assert diff == [5]
         assert not s.verify(b"m", bad, s.keypair.public_key)
+
+
+@pytest.mark.parametrize("offset", [-1, 10**6])
+def test_faulty_signer_rejects_out_of_range_offset(offset):
+    with UnifiedSigner("ML-DSA-44") as s:
+        s.generate_keypair()
+        with pytest.raises(ValueError, match="outside the signature"):
+            FaultySigner(s, layer_offset=offset).sign(b"m")
+
+
+def test_segments_empty_and_labels(contract, signer):
+    assert segments(b"") == []
+    signed = sign_bytes(contract, signer)
+    assert segments(signed + b"x")[-1]["label"].startswith("Appended after")
+    broken = bytearray(signed)
+    broken[len(contract) + 3] ^= 1
+    assert segments(bytes(broken))[-1]["label"].startswith("Bytes after the signed content")
