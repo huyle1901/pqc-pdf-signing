@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from dilithium_py.ml_dsa import ML_DSA_44, ML_DSA_65, ML_DSA_87
+from dilithium_py.ml_dsa.ml_dsa import ML_DSA
 
 from .crypto_wrapper import UnifiedSigner
 
@@ -58,7 +59,7 @@ class Trace:
     layout: dict[str, tuple[int, int]]  # byte ranges (start, end) of c_tilde, z and h
 
 
-def _scheme(algorithm: str):
+def _scheme(algorithm: str) -> ML_DSA:
     try:
         return _SCHEMES[algorithm]
     except KeyError:
