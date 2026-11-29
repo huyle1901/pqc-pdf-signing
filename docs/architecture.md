@@ -40,7 +40,7 @@ flowchart LR
 
 | Module | Responsibility |
 |---|---|
-| `crypto_wrapper.py` | `UnifiedSigner`: one keygen/sign/verify interface over RSA-PSS, ECDSA (cryptography) and ML-DSA / SLH-DSA / HashSLH-DSA (liboqs), plus the simplified composite hybrid ECDSA-P256 + ML-DSA-44. Keeps the secret key loaded so `sign()` measures signing only; caches parsed public keys so `verify()` excludes parsing. Key files with fingerprints. |
+| `crypto_wrapper.py` | `UnifiedSigner`: one keygen/sign/verify interface over RSA-PSS, ECDSA (cryptography) and ML-DSA / SLH-DSA / HashSLH-DSA (liboqs), plus the simplified hybrid ECDSA-P256 + ML-DSA-44 (non-RFC encoding) and the RFC 10073 composite ML-DSA-65 + ECDSA-P256 (verified against the RFC test vector). Keeps the secret key loaded so `sign()` measures signing only; caches parsed public keys so `verify()` excludes parsing. Key files with fingerprints. |
 | `pdf_signer.py` | ByteRange-style PDF signing via an incremental update; verification against trusted keys with five statuses; tamper and attacker re-sign simulations. |
 | `benchmark_runner.py` | The three experiments; writes the seven CSVs and `env.json`. |
 | `plot_generator.py` | Slide-ready figures (PNG 300 dpi + SVG) from a results directory. |

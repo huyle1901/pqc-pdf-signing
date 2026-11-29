@@ -24,6 +24,11 @@ const FAMILY_NAMES = {
   hybrid: "Hybrid",
 };
 
+const ALGORITHM_NOTES = {
+  "Hybrid-ECDSA-P256+ML-DSA-44": "simplified, non-RFC encoding",
+  "Composite-ML-DSA-65-ECDSA-P256": "RFC 10073",
+};
+
 const ui = {
   state: null,
   algorithms: [],
@@ -504,7 +509,8 @@ function fillAlgorithms() {
       groups[a.family] = el("optgroup", { label: FAMILY_NAMES[a.family] });
       select.append(groups[a.family]);
     }
-    const note = a.core ? "" : " · SHA-256 pre-hash";
+    const notes = [ALGORITHM_NOTES[a.name], a.core ? null : "SHA-256 pre-hash"].filter(Boolean);
+    const note = notes.map((n) => ` · ${n}`).join("");
     const label = `${a.name} (${fmtBytes(a.sig_bytes)})${note}`;
     groups[a.family].append(el("option", { value: a.name, text: label }));
   }

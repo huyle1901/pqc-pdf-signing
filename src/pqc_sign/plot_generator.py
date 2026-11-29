@@ -36,7 +36,7 @@ FAMILY_LABELS = {
     "classical": "Classical (RSA / ECDSA)",
     "ml-dsa": "ML-DSA (FIPS 204)",
     "slh-dsa": "SLH-DSA (FIPS 205)",
-    "hybrid": "Hybrid ECDSA + ML-DSA",
+    "hybrid": "Hybrid / composite ECDSA + ML-DSA",
 }
 SERIES = ("#2a78d6", "#eb6834")  # two-series charts: slots 1-2
 INK, INK_2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"

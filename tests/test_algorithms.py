@@ -29,9 +29,9 @@ def test_liboqs_sig_sizes_match_fips():
 
 def test_registry_names_unique_and_core_excludes_hashslh():
     names = [a.name for a in ALGORITHMS]
-    assert len(names) == len(set(names)) == 16
+    assert len(names) == len(set(names)) == 17
     assert "HashSLH-DSA-SHA2-128f" not in {a.name for a in core_algorithms()}
-    assert len(core_algorithms()) == 15
+    assert len(core_algorithms()) == 16
 
 
 def test_digest_alg_follows_security_level():

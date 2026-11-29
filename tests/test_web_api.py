@@ -83,12 +83,12 @@ def test_reset(client):
 def test_compare(client):
     client.post("/api/contract")
     rows = client.post("/api/compare").json()["rows"]
-    assert len(rows) == 15 and all(r["status"] == "VALID" for r in rows)
+    assert len(rows) == 16 and all(r["status"] == "VALID" for r in rows)
 
 
-def test_algorithms_endpoint_16_rows(client):
+def test_algorithms_endpoint_17_rows(client):
     rows = client.get("/api/algorithms").json()["algorithms"]
-    assert len(rows) == 16
+    assert len(rows) == 17
     mldsa = next(r for r in rows if r["name"] == "ML-DSA-65")
     assert mldsa == {
         "name": "ML-DSA-65",
@@ -161,7 +161,7 @@ def test_declared_oversize_body_rejected_early(client, monkeypatch):
     assert r.status_code == 413
 
 
-def test_algorithm_picker_offers_all_16(client):
+def test_algorithm_picker_offers_all_17(client):
     index = client.get("/static/app.js").text
     assert "if (!a.core) continue;" not in index
 

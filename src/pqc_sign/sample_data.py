@@ -34,6 +34,7 @@ _SIZES: dict[str, tuple[int, int, int]] = {
     "SLH-DSA-SHA2-256f": (64, 128, 49856),
     "HashSLH-DSA-SHA2-128f": (32, 64, 17088),
     "Hybrid-ECDSA-P256+ML-DSA-44": (1411, 2706, 2499),
+    "Composite-ML-DSA-65-ECDSA-P256": (2017, 4178, 3380),
 }
 
 # (keygen, sign, verify) typical ms — fake orders of magnitude only.
@@ -53,6 +54,7 @@ _TIMES: dict[str, tuple[float, float, float]] = {
     "SLH-DSA-SHA2-256s": (15.0, 150.0, 0.15),
     "SLH-DSA-SHA2-256f": (0.6, 13.0, 0.35),
     "Hybrid-ECDSA-P256+ML-DSA-44": (0.05, 0.1, 0.09),
+    "Composite-ML-DSA-65-ECDSA-P256": (0.08, 0.16, 0.11),
 }
 
 _OPS = ("keygen", "sign", "verify")

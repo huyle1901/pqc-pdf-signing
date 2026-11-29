@@ -2,7 +2,7 @@
 
 Mini project for the course *New Trends in IT* (MSc Computer Science, HCMUT). The code consists of:
 
-- `crypto_wrapper` — a unified signing interface for RSA, ECDSA, ML-DSA (FIPS 204), SLH-DSA (FIPS 205) and the hybrid ECDSA-P256 + ML-DSA-44.
+- `crypto_wrapper` — a unified signing interface for RSA, ECDSA, ML-DSA (FIPS 204), SLH-DSA (FIPS 205) the simplified hybrid ECDSA-P256 + ML-DSA-44 (non-RFC encoding) and the RFC 10073 composite ML-DSA-65 + ECDSA-P256.
 - `pdf_signer` — ByteRange-style PDF signing/verification (incremental update), verification against a trusted key, tamper/attack demo.
 - `benchmark_runner` — 3 experiments, CSV output.
 - `plot_generator` — figures from the CSVs.

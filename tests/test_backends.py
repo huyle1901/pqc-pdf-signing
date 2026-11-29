@@ -89,6 +89,8 @@ def test_backend_kind_mapping(spec):
         "slh-dsa": "liboqs",
         "hybrid": "hybrid",
     }[spec.family]
+    if spec.backend_id.startswith("composite:"):
+        expected = "composite"
     assert spec.kind == expected
 
 
