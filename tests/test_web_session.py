@@ -399,7 +399,10 @@ def test_fault_with_lab_key_when_alice_not_slh(session):
     assert r["caught"] is True and r["written"] is False
     assert r["algorithm"] == "SLH-DSA-SHA2-128f"
     layer = int(r["target"].removeprefix("layer:"))
-    assert 0 <= layer < 22 and r["offset"] > 0 and "self-check" in r["detail"]
+    assert 0 <= layer < 22 and r["offset"] > 0
+    # user-facing text is built from the structured fields; the raw exception stays in "reason"
+    assert "self-check" in r["reason"] and "self-check" not in r["detail"]
+    assert f"layer {layer}" in r["detail"] and "(" not in r["detail"]
     assert session.state()["documents"] == before
 
 

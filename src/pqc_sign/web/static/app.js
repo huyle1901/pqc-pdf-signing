@@ -429,7 +429,6 @@ function renderFaultResult(res) {
   if (!res) return;
   const layer = res.target.startsWith("layer:") ? `hypertree layer ${res.target.slice(6)}` : res.target;
   box.dataset.caught = String(res.caught);
-  box.title = res.detail;
   box.append(
     el("p", { class: "fault-title" },
       el("span", { class: "mark", "aria-hidden": "true", text: res.caught ? "✓" : "✗" }),

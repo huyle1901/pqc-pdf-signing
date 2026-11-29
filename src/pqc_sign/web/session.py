@@ -643,6 +643,7 @@ class DemoSession:
             "target": f"layer:{layer}",
             "offset": offset,
             "detail": f"One byte in hypertree layer {layer} was flipped during signing; "
-            f"the signer refused to release the document ({reason}).",
+            "the signer refused to release the document.",
+            "reason": reason,
             "written": False,
         }

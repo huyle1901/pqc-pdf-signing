@@ -287,6 +287,8 @@ def test_fault_scene(server, browser):
     assert f"byte {data['offset']:,}" in text
     assert f"hypertree layer {data['target'].split(':')[1]}" in text
     assert data["algorithm"] in text
+    assert "self-check" not in text and "mismatched" not in text
+    assert card.get_attribute("title") is None  # no raw exception text in a tooltip
     after = page.evaluate("fetch('/api/state').then(r => r.json()).then(s => s.documents)")
     assert after == before  # nothing was written
     # a new contract clears the scene
