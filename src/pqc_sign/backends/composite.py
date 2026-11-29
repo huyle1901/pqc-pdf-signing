@@ -14,6 +14,10 @@ Conformance is shown by verifying the RFC Appendix E test vector (``tests/vector
 secret key cannot be loaded because liboqs exposes no seeded ML-DSA key generation, so signing
 is covered by round-trip tests. The secret key of this backend is an internal format,
 ``pack_parts(ml_dsa_sk, ecdsa_pkcs8)``, and is not the RFC seed encoding.
+
+``verify`` (module level, used with the RFC vectors) returns ``False`` on a cryptographic
+mismatch and raises ``ValueError``/``TypeError`` for malformed input; ``UnifiedSigner.verify``
+is the boundary that maps those exceptions to ``False``.
 """
 
 from __future__ import annotations
@@ -67,6 +71,13 @@ class CompositeBackend:
         self.spec = spec
         self._ml = OqsBackend(get_algorithm("ML-DSA-65"), context=LABEL)
         self._ec = ClassicalBackend(get_algorithm("ECDSA-P256"))
+        self._spki_cache: tuple[bytes, bytes] | None = None
+
+    def _ec_spki(self, point: bytes) -> bytes:
+        """DER form of the EC public key, converted once per key (verify excludes parsing)."""
+        if self._spki_cache is None or self._spki_cache[0] != point:
+            self._spki_cache = (point, _point_to_spki(point))
+        return self._spki_cache[1]
 
     def generate_native(self) -> None:
         self._ml.generate_native()
@@ -101,7 +112,7 @@ class CompositeBackend:
         m = message_representative(message, ctx)
         ml_ok = self._ml.verify_unchecked(m, signature[:_MLDSA_SIG_LEN], public_key[:_MLDSA_PK_LEN])
         ec_ok = self._ec.verify_unchecked(
-            m, signature[_MLDSA_SIG_LEN:], _point_to_spki(public_key[_MLDSA_PK_LEN:])
+            m, signature[_MLDSA_SIG_LEN:], self._ec_spki(public_key[_MLDSA_PK_LEN:])
         )
         return ml_ok and ec_ok
 
