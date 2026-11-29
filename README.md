@@ -107,7 +107,7 @@ every push to `main`.
 ```bash
 uv run pytest -q                       # unit + API + end-to-end UI tests
 uv run playwright install chromium     # once, for the end-to-end UI tests (skipped otherwise)
-HYPOTHESIS_PROFILE=ci uv run pytest -q --cov=pqc_sign   # CI settings: more fuzz examples + coverage
+HYPOTHESIS_PROFILE=ci uv run pytest -q --cov=pqc_sign   # CI settings: deterministic fuzz examples + coverage
 ```
 
 Beyond unit tests, the suite checks conformance and robustness: NIST ACVP sigVer vectors for

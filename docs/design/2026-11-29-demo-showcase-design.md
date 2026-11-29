@@ -38,7 +38,6 @@ probe, built on real computations rather than animations of made-up data.
 **Anti-goals**
 - Visualisations that show invented numbers or animate a "typical" run instead of the actual one.
 - Any regression in the existing story, tests or CSV contract.
-- Any trace of AI tooling in the repository (standing rule).
 
 ## 3. Approaches
 
@@ -136,11 +135,11 @@ features on top. Every fix starts with a failing test that reproduces it.
   base64/binary, uploads: valid / non-PDF / encrypted / huge / already-signed, every view at three
   viewports, keyboard-only use, reduced motion, slow network). Every bug found becomes a failing
   automated test before it is fixed.
-- An independent second-opinion review (a separate reviewer agent, plus a Codex worker) at the
+- An independent second-opinion code review at the
   end of each spec; CI must be green before moving on.
 
 ## 6. Constraints
-Offline; vanilla JS/CSS; English UI and docs; no AI traces; liboqs pinned at 0.16.0; the CSV
+Offline; vanilla JS/CSS; English UI and docs; liboqs pinned at 0.16.0; the CSV
 contract changes only with dictionary + sample updates; the presentation is imminent, so each
 spec must leave the app demo-ready on its own.
 

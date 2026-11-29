@@ -75,7 +75,7 @@ Secondary choices:
 
 ```
 pqc-pdf-signing/
-├── AGENTS.md                  # guidance for AI agents (and humans) working in the repo
+├── AGENTS.md                  # contributor guide
 ├── README.md                  # setup, demo, benchmark
 ├── pyproject.toml / uv.lock
 ├── Dockerfile                 # Linux, builds pinned liboqs 0.16.0

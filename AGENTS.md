@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding agents working in this repository.
+Contributor guidance for working in this repository.
 
 Course mini project (*New Trends in IT*, MSc CS, HCMUT): post-quantum signatures — FIPS 204
 **ML-DSA** and FIPS 205 **SLH-DSA** — applied to PDF signing and benchmarked against RSA/ECDSA
@@ -19,7 +19,7 @@ bash scripts/build_liboqs.sh                   # pinned liboqs 0.16.0 -> third_p
 uv sync                                        # Python 3.12 venv (system 3.14 is not supported)
 git config core.hooksPath scripts/git-hooks    # gitleaks + private-key pre-commit guard
 
-uv run pytest -q                                           # full suite (~2 s)
+uv run pytest -q                                           # full suite (~60-80 s with Playwright and coverage)
 HYPOTHESIS_PROFILE=ci uv run pytest -q --cov=pqc_sign       # CI settings (gate: --cov-fail-under=95)
 uv run pytest tests/test_crypto_wrapper.py -q              # one file
 uv run pytest "tests/test_crypto_wrapper.py::test_roundtrip[ML-DSA-65]" -q   # one param case
@@ -62,8 +62,8 @@ oqs_loader.py: the only way any module obtains liboqs
   `SLH-DSA-SHA2-128f`) appear verbatim in CLI output, CSV `algorithm` columns and figures; the
   tuple order is the display order. Each entry also fixes the NIST category and the `digest_alg`
   used for PDF payload hashing, matched to classical security strength λ (FIPS 204 §5.4 / FIPS 205
-  §10.2): SHA-256 for λ=128 (ML-DSA-44, SLH-DSA-128x, hybrid, RSA, ECDSA-P256), SHA-384 for
-  λ=192 (ML-DSA-65, SLH-DSA-192x, ECDSA-P384), SHA-512 for λ=256 (ML-DSA-87, SLH-DSA-256x).
+  §10.2): SHA-256 for λ=128 (ML-DSA-44, SLH-DSA-128x, the simplified hybrid, RSA, ECDSA-P256),
+  SHA-384 for λ=192 (ML-DSA-65, SLH-DSA-192x, ECDSA-P384), SHA-512 for λ=256 (ML-DSA-87, SLH-DSA-256x).
   `core=False` marks HashSLH-DSA, which is only used in experiment 2A. 17 algorithms, 16 core;
   `AlgorithmSpec.kind` selects the backend.
 - **`UnifiedSigner` keeps keys loaded on purpose.** `generate_keypair()`/`load_keypair()` load the
