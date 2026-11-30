@@ -63,17 +63,18 @@ CSVs. All timings, sizes and benchmark numbers still come from liboqs. The ML-DS
 labels it as the reference implementation. Nothing in the SLH-DSA view is invented: the
 pure-Python verifier is checked against genuine liboqs signatures (it accepts every registry
 parameter set and rejects any one-byte change), so the `idx_tree` / `idx_leaf` path it draws is
-the path the real signature takes. ECDSA, hybrid and composite signature sizes are reported as
-deterministic upper bounds (`sig_is_upper_bound`, shown as "≤").
+the path the real signature takes. Classical key and signature sizes come from `cryptography`
+(RSA is measured from a probe key; ECDSA uses the DER upper bound). ECDSA, hybrid and composite
+signature sizes are reported as deterministic upper bounds (`sig_is_upper_bound`, shown as "≤").
 
 Two attack scenes use these modules in the web demo:
 
 - **Shadow incremental update.** `shadow_update_bytes` appends a well-formed revision that makes
   the page show another amount. The signed bytes are untouched, yet `verify` rebuilds the
   canonical update, finds `file[L:]` different, and reports `MODIFIED_AFTER_SIGNING`. The byte
-  map marks the appended bytes.
-- **Signing fault.** `FaultySigner` flips one byte in a hypertree layer while an SLH-DSA key
-  signs. `sign_bytes` verifies its own signature before returning, raises `SelfCheckError`, and
+  map marks the appended bytes, and the tamper offset on the edited copy.
+- **Signing fault.** Simulated fault: `FaultySigner` flips one bit of the finished signature
+  (in a hypertree layer) before the signer's self-check, while an SLH-DSA key signs. `sign_bytes` verifies its own signature before returning, raises `SelfCheckError`, and
   no PDF is written. This is the countermeasure motivated by fault attacks on SLH-DSA signing
   (SLasH-DSA, 2025): a faulty signature can leak forgeable material.
 
