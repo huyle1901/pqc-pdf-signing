@@ -13,6 +13,15 @@ Family = Literal["classical", "ml-dsa", "slh-dsa", "hybrid"]
 DigestAlg = Literal["sha256", "sha384", "sha512"]
 
 
+# Colour-blind-checked palette in fixed order: the single source for figures and the dashboard.
+FAMILY_COLORS: dict[str, str] = {
+    "classical": "#2a78d6",
+    "ml-dsa": "#eb6834",
+    "slh-dsa": "#1baf7a",
+    "hybrid": "#eda100",
+}
+
+
 @dataclass(frozen=True)
 class AlgorithmSpec:
     name: str

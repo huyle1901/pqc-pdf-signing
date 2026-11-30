@@ -438,3 +438,31 @@ def test_a_key_error_inside_a_sample_load_is_not_reported_as_unknown_sample(clie
     monkeypatch.setattr(client.app.state.session, "load_sample", broken)
     assert client.post("/api/sample/contract").status_code == 400  # not the 404 of an unknown id
     assert client.post("/api/sample/nope").status_code == 404
+
+
+def test_results_routes(tmp_path):
+    from test_results_view import make_run
+
+    results = tmp_path / "results"
+    make_run(results, "r1")
+    c = TestClient(create_app(tmp_path / "ws", results_dir=results))
+    runs = c.get("/api/results/runs").json()["runs"]
+    assert [r["run_id"] for r in runs] == ["r1"]
+    data = c.get("/api/results").json()
+    assert data["run"]["run_id"] == "r1" and data["size_speed"]
+    assert c.get("/api/results", params={"run": "r1"}).status_code == 200
+    for bad in ("nope", "../r1", ".."):
+        r = c.get("/api/results", params={"run": bad})
+        assert r.status_code == 404 and "error" in r.json()
+    empty = TestClient(create_app(tmp_path / "ws2", results_dir=tmp_path / "none"))
+    assert empty.get("/api/results/runs").json() == {"runs": []}
+    assert empty.get("/api/results").status_code == 404
+
+
+def test_results_default_dir_is_repo_results(tmp_path):
+    from pathlib import Path
+
+    from pqc_sign.web import app as app_mod
+
+    assert app_mod.DEFAULT_RESULTS_DIR == Path(app_mod.__file__).resolve().parents[3] / "results"
+    assert (app_mod.DEFAULT_RESULTS_DIR / "sample").is_dir()
