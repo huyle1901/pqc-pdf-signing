@@ -44,8 +44,8 @@ size, file growth and timings. *Page text* shows the extracted text with changes
 *Results* (`B`, `#results`) shows a benchmark run next to the standards position of each
 algorithm. Every number comes from the run's CSV files (`GET /api/results`); the only computation
 is a median, a mean, a count, the per-row hashing share and the model curve below. Each chart has
-a *Show as table* view with the same values and a readout for the focused or hovered mark (Tab to
-the chart, then the arrow keys).
+a *Table view* button with the same values (also for marks the chart could not place) and a
+readout for the focused or hovered mark (Tab to the chart, then the arrow keys).
 
 - **Signature size against time** (`exp1_summary.csv`): one point per algorithm; further right is a
   larger signature, higher is a slower sign / verify / key generation (switch with the buttons).
@@ -55,7 +55,7 @@ the chart, then the arrow keys).
   the expected iterations in Table 1), not a measurement. The note under each chart gives the
   number of signatures the model expects beyond the last plotted k.
 - **Document size and signing time** (`exp2_filesize_impact.csv`): each bar is drawn to the median
-  total time of 100 KB, 5 MB and 50 MB files, split by the median share of application hashing
+  total time of the file sizes in the run (100 KB, 5 MB and 50 MB in the full benchmark), split by the median share of application hashing
   (`t_hash_ms / t_total_ms`, taken per row, then the median). In pure and HashSLH-DSA modes the
   library hashes the document itself, so that time is inside the library call. Each panel has its
   own time axis.
@@ -74,7 +74,7 @@ holds fake values for layout only); a real run never carries it. Set
 `PQC_RESULTS_DIR` to read results from another directory (default: `results/` of the checkout).
 `GET /api/results/runs` lists the runs; `GET /api/results?run=<id>` returns 404 for an unknown run
 and 422, naming the file, for a malformed CSV. Family colours are the same palette as the figures
-from `plot_generator` (`algorithms.FAMILY_COLORS`), and families also differ by marker shape.
+from `plot_generator` (`algorithms.FAMILY_COLORS`, served by `GET /api/algorithms`), and families also differ by marker shape.
 
 The **standards panel** (from `static/standards.json`, no network) gives, per algorithm: the
 ETSI TS 119 312 status for AdES signatures (recommended, legacy, excluded, not listed or *not

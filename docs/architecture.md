@@ -119,33 +119,36 @@ layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab
   that resolves outside the results directory are skipped), newest first; a run
   whose CSV rows carry `csv_schema.SAMPLE_RUN_ID` (the committed `results/sample/`, or a copy of
   it, whatever its name) is flagged `sample`, may lack `env.json`, and sorts last. A run is `complete`
-  when none of `REQUIRED_FILES` is missing; `missing_files` is reported in the list and the
+  when none of `REQUIRED_FILES` is missing and its `env.json` says `completed: true` (a run that
+  was interrupted is incomplete; the env-less sample is exempt); `missing_files` is reported in the list and the
   payload. The default run is the newest complete real run, else the newest real run
   (incomplete), else the sample; an incomplete run loads with empty sections for the CSVs it
   lacks. The results directory is `PQC_RESULTS_DIR` or `results/` of the checkout.
-- **Payload.** `run` (id, date, profile, `sample`, machine fields from `env.json`), `families`
-  (a copy of `algorithms.FAMILY_COLORS`), `size_speed`, `operations`, `rejections`, `filesize`,
+- **Payload.** `run` (id, date, profile, `sample`, machine fields from `env.json` of the expected types,
+  and `completed`), `size_speed`, `operations`, `rejections`, `filesize`,
   `bloat`, `missing_files`, `missing_algorithms` (core algorithms absent from `exp1_summary.csv`).
   Empty, NaN and infinite cells become `null`, so the payload is always valid JSON.
 - **Computation is limited** to medians, means and counts, `hash_share` (per row `t_hash / t_total`
-  over the rows that have a total, then the median) and, per ML-DSA parameter set, the geometric
+  over the rows with a positive total, then the median; `n` and every other median use the
+  same rows) and, per ML-DSA parameter set, the geometric
   model `n (1 - p)^(k-1) p` with `p = 1 / E[k]` from `rejection.EXPECTED_ITERATIONS` (FIPS 204
   Table 1), plus the expected count beyond the last measured k. The model is labelled as a model.
 - **Errors.** `UnknownRun` (a `LookupError`; unknown id, path traversal, or no run at all) is
-  HTTP 404; `RunDataError` (a `ValueError` naming the malformed file) is HTTP 422. Both return
+  HTTP 404; `RunDataError` (a `ValueError` naming the malformed file: a bad header, a row with the wrong
+  number of fields, an unparsable cell, or signing attempts outside 1 to 1000) is HTTP 422. Both return
   `{"error": ...}`.
 
 Front end: `static/charts.js` is the single SVG chart helper (`Charts.render`): a chart is data
 (axes, marks in data units, overlays, legend) and the helper draws scales, axes, marks, one
-readout for the focused or hovered mark and a table built from the same marks, so the figure and
+readout (plain text, not a live region: a focused mark is announced through its own label) for the focused or hovered mark and a table built from the same marks, so the figure and
 its table cannot disagree; marks are keyboard-reachable. `static/results.js` fetches the payload,
 builds the chart declarations, the run picker and header, the "not in this run" and missing-file
-messages and the SAMPLE banner (shown whenever the selected run is the sample), and renders the
+messages and the SAMPLE banner (shown whenever the selected run's CSV rows carry the sample run id), and renders the
 standards panel from `static/standards.json`. That file holds, per registry algorithm, the ETSI
 TS 119 312 status, RFCs and CNSA 2.0 fit, each with a source id and confidence; `not stated`
 means the sources are silent and `derived: true` marks a conclusion drawn from another stated
 fact. The palette has one source, `algorithms.FAMILY_COLORS`, used by `plot_generator` and sent
-in the payload; the CSS tokens are not a second copy. Tests: `tests/test_results_view.py` (with
+by `GET /api/algorithms` (not in the run payload, so it does not depend on the run); the CSS tokens are not a second copy. Tests: `tests/test_results_view.py` (with
 `tests/_results_fixtures.py`), `tests/test_static_content.py` (standards coverage, schema, sources),
 `tests/e2e/test_results.py` and the results cases of `tests/e2e/test_a11y.py`.
 

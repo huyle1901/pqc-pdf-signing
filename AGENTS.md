@@ -140,7 +140,8 @@ oqs_loader.py: the only way any module obtains liboqs
   hash share and the geometric rejection model are computed there; the front end only formats.
   Static: `charts.js` (the single SVG chart helper, each chart has a table), `results.js`,
   `standards.json` (ETSI/RFC/CNSA facts with sources; `not stated` = sources silent, `derived`
-  = inferred). Palette: `algorithms.FAMILY_COLORS` only. Key `B` is in `keys.js`; mirror it in the
+  = inferred). Palette: `algorithms.FAMILY_COLORS` only (served by `/api/algorithms`); the NIST category comes
+  from the registry, not from `standards.json`. Key `B` is in `keys.js`; mirror it in the
   README list. Tests: `test_results_view.py` + `_results_fixtures.py`, `test_static_content.py`,
   `e2e/test_results.py`, `e2e/test_a11y.py`.
 
