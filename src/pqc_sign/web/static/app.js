@@ -71,11 +71,19 @@ function revealCurrentStep() {
 function clearErrors() {
   $$(".step .error").forEach((e) => (e.textContent = ""));
   $("#compare-error").textContent = "";
+  $("#stage-error").textContent = "";
 }
 
+// Step errors show inline under their step. Stage mode hides the steps that are not current, so
+// it shows them on one surface instead (#stage-error); styles.css picks which of the two is visible.
 function showError(stepName, message) {
-  const target = stepName === "compare" ? $("#compare-error") : $(`.step[data-step="${stepName}"] .error`);
+  if (stepName === "compare") {
+    $("#compare-error").textContent = message;
+    return;
+  }
+  const target = $(`.step[data-step="${stepName}"] .error`);
   if (target) target.textContent = message;
+  $("#stage-error").textContent = message;
 }
 
 // ------------------------------------------------------------------ actions

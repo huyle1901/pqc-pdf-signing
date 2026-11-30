@@ -280,3 +280,42 @@ def test_space_does_not_scroll(server, browser):
     assert _sign_state(page) == "contract"
     assert page.evaluate("window.scrollY") == 0
     page.close()
+
+
+def test_stage_shows_errors_from_any_step(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.press("s")
+    page.select_option("#sample", "not-a-pdf")
+    page.get_by_role("button", name="Load sample").click()
+    idle(page)
+    banner = page.locator("#stage-error")
+    page.wait_for_function("document.querySelector('#stage-error').textContent.length > 0")
+    assert banner.is_visible()
+    assert "not a PDF" in banner.inner_text()
+    # the same message is not shown twice
+    assert page.locator("[data-step=contract] .error").is_hidden()
+    # an error from a step that is no longer the current one is visible too
+    page.evaluate("showError('sign', 'Sign first, please.')")
+    assert banner.is_visible() and "Sign first" in banner.inner_text()
+    page.keyboard.press("s")  # leaving stage mode: inline errors take over
+    assert banner.is_hidden()
+    page.close()
+
+
+def test_stage_explains_the_disabled_shadow_button(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.press("s")
+    page.select_option("#sample", "report")
+    page.get_by_role("button", name="Load sample").click()
+    idle(page)
+    page.keyboard.press("Space")  # key
+    idle(page)
+    page.keyboard.press("Space")  # sign
+    idle(page)
+    page.keyboard.press("v")
+    idle(page)
+    for _ in range(2):
+        page.keyboard.press("Space")  # tamper, forge
+        idle(page)
+    assert page.locator("#shadow-hint").is_visible()
+    page.close()

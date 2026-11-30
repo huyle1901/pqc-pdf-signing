@@ -973,6 +973,15 @@ body[aria-busy="true"] { cursor: progress; }
   font-weight: 650; box-shadow: var(--lift);
 }
 .toast[hidden] { display: none; }
+/* One error surface for stage mode: the inline step errors are hidden there (a step may not be shown). */
+.stage-error { display: none; }
+body.stage .stage-error:not(:empty) {
+  display: block; position: fixed; left: 50%; bottom: 4.5rem; transform: translateX(-50%); z-index: 29;
+  max-width: min(60rem, calc(100vw - 2rem)); padding: 0.6rem 1.2rem; border-radius: 10px;
+  background: var(--paper); color: var(--invalid); border: 2px solid var(--invalid);
+  font-size: var(--fs-base); font-weight: 650; box-shadow: var(--lift);
+}
+body.stage .step .error { display: none; }
 
 #shortcuts {
   --fs-sm: 0.9rem; --fs-base: 1rem; --fs-lg: 1.5rem;
@@ -1007,7 +1016,7 @@ body.stage {
 body.stage .tagline,
 body.stage .steps .trust,
 body.stage .step:not(.current),
-body.stage .step > p { display: none; }
+body.stage .step > p:not(.hint) { display: none; }
 body.stage .masthead { padding: 0.6rem 2rem; }
 body.stage .masthead-controls button { font-size: 1rem; }
 @media (max-width: 1500px) {
@@ -1024,7 +1033,7 @@ body.stage .step { padding-left: 0; }
 body.stage .step h2 { font-size: var(--fs-lg); }
 body.stage .step .actions { margin-top: 0.5rem; }
 body.stage .step button, body.stage .step label.file-button { min-height: 3.2rem; font-size: var(--fs-base); padding: 0.5rem 1.4rem; }
-body.stage .scene > p { display: none; }
+body.stage .scene > p:not(.hint) { display: none; }
 body.stage .scene + .scene { margin-top: 0.5rem; padding-top: 0.5rem; }
 body.stage .desk { padding: 0.75rem 2rem 1rem; }
 body.stage .paper-wrap { margin-top: 0.75rem; }
