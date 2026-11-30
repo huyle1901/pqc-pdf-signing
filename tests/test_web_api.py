@@ -1,3 +1,4 @@
+import os
 import re
 
 import pytest
@@ -357,3 +358,83 @@ def test_malformed_json_uses_the_error_shape(client):
         "/api/keygen", content=b"{not json", headers={"content-type": "application/json"}
     )
     assert r.status_code == 400 and list(r.json()) == ["error"]
+
+
+def test_samples_routes(client):
+    rows = client.get("/api/samples").json()["samples"]
+    assert [r["id"] for r in rows][0] == "contract" and len(rows) == 6
+    r = client.post("/api/sample/invoice")
+    assert r.status_code == 200
+    assert client.get("/api/state").json()["source_sample"] == "invoice"
+    assert client.post("/api/sample/nope").status_code == 404
+    r = client.post("/api/sample/not-a-pdf")
+    assert r.status_code == 400 and "not a PDF" in r.json()["error"]
+
+
+def test_no_secret_key_in_any_response(tmp_path):
+    import base64
+
+    from pqc_sign.crypto_wrapper import load_keypair
+
+    ws = tmp_path / "ws"
+    client = TestClient(create_app(ws, recording=True))
+    bodies = [client.post("/api/sample/signed").content]  # also stores the previous signer
+    bodies.append(client.post("/api/sample/contract").content)
+    bodies.append(client.post("/api/keygen", json={"algorithm": "ML-DSA-44"}).content)
+    bodies.append(client.post("/api/sign", json={"encoding": "base64"}).content)
+    bodies.append(client.post("/api/verify", json={"document": "signed"}).content)
+    bodies.append(client.post("/api/tamper").content)
+    bodies.append(client.post("/api/forge").content)
+    bodies.append(client.post("/api/shadow").content)
+    bodies.append(client.post("/api/fault").content)
+    bodies.append(client.post("/api/compare").content)
+    lab = {"algorithm": "ML-DSA-44", "message": "hello"}
+    bodies.append(client.post("/api/lab/mldsa", json=lab).content)
+    bodies.append(
+        client.post("/api/lab/slhdsa", json={**lab, "algorithm": "SLH-DSA-SHA2-128f"}).content
+    )
+    state = client.get("/api/state")
+    bodies += [state.content, client.get("/api/samples").content]
+    bodies.append(client.get("/api/algorithms").content)
+    for role in state.json()["documents"]:
+        bodies.append(client.get(f"/api/text/{role}").content)
+        bodies.append(client.get(f"/api/anatomy/{role}").content)
+        bodies.append(client.get(f"/files/{role}.pdf").content)
+    assert len(bodies) > 20 and all(bodies)
+    secrets = [load_keypair(p).secret_key for p in (ws / "keys").glob("*.key.json")]
+    assert len(secrets) == 3  # CA, previous signer, Alice
+    for secret in secrets:
+        needles = [secret, base64.b64encode(secret), secret.hex().encode()]
+        needles += [base64.b64encode(secret[:48]), secret[:48]]
+        for body in bodies:
+            assert not any(n in body for n in needles)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_unwritable_key_store_is_a_json_error(tmp_path):
+    ws = tmp_path / "ws"
+    client = TestClient(create_app(ws, recording=True))
+    client.post("/api/contract")
+    (ws / "keys").chmod(0o500)
+    try:
+        r = client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    finally:
+        (ws / "keys").chmod(0o700)
+    assert r.status_code == 500
+    assert r.headers["content-type"].startswith("application/json")
+    assert "error" in r.json()
+
+
+def test_recording_badge_is_not_part_of_the_page_title(tmp_path):
+    html = TestClient(create_app(tmp_path / "ws")).get("/").text
+    assert "<h1>PQC Notary</h1>" in html
+    assert html.index('id="recording-badge"') > html.index("</h1>")
+
+
+def test_a_key_error_inside_a_sample_load_is_not_reported_as_unknown_sample(client, monkeypatch):
+    def broken(_sample_id):
+        raise KeyError("internal bug")
+
+    monkeypatch.setattr(client.app.state.session, "load_sample", broken)
+    assert client.post("/api/sample/contract").status_code == 400  # not the 404 of an unknown id
+    assert client.post("/api/sample/nope").status_code == 404

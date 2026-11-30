@@ -53,6 +53,8 @@ flowchart LR
 | `mldsa_trace.py` | Inspection only. Replays FIPS 204 Alg. 7 (the signing loop) with `dilithium-py`: per attempt the four rejection gates with their actual values and bounds, the attempt count, and the c̃ / z / h split of the signature. `params()` exposes the parameter set. |
 | `slhdsa_trace.py` | Inspection only. Pure-Python FIPS 205 verification (Alg. 20) that decodes a liboqs signature into R / FORS / hypertree layers and recomputes `idx_tree` / `idx_leaf`. With a known-good `reference` signature it localises a fault to one layer or to FORS. |
 | `pdf_anatomy.py` | Splits a PDF into labelled byte segments (original bytes, canonical update, signature, appended or garbled data). |
+| `fixtures.py` | Deterministic test and demo documents. `SAMPLES` (a `SampleSpec` per entry: id, title, description, `kind` of `pdf` or `invalid`, builder) feeds the demo's sample picker; the "signed by someone else" sample takes a key loader so it can use a persistent key. |
+| `web/recording_keys.py` | `RecordingKeys`: the key store behind `pqc-pdf ui --recording`. Keys live in one private directory (`~/.pqc-notary-recording/keys/`); an unreadable, damaged or wrong-algorithm file is regenerated, replaced atomically and reported in `notice` (one reason per event, cleared on each reset). Opening the store makes the directory 0700 and removes leftover `.tmp-*` directories. |
 | `web/` | Offline demo UI (`pqc-pdf ui`), including the *Inside the algorithm* view and a request-body size limit (`web/limits.py`). |
 
 ### Inspection modules (Inside the algorithm)
@@ -85,6 +87,27 @@ The Inside view (`static/lab.js`, shared helpers in `static/common.js`) has thre
 layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab/slhdsa`,
 `GET /api/anatomy/{role}`, `POST /api/shadow`, `POST /api/fault`. Invalid requests return status
 400 with `{"error": ...}`.
+
+### Presenter experience (web UI)
+
+- **Opening view.** `static/whynow.json` holds the sourced timeline (each entry has date, title,
+  detail, source and confidence; `tests/test_static_content.py` checks shape, ordering and
+  coverage). `static/whynow.js` renders it; the page opens on this view.
+- **Views and the URL.** Four views (`whynow`, `demo`, `compare`, `inside`) live in one
+  `<main>`; `app.js` keeps the current one in `location.hash` and moves focus to the view's
+  title (the heading its `aria-labelledby` names; always rendered, also in stage mode) on every switch. The page has a single `<main>` landmark (tested).
+- **Keyboard and stage mode.** `static/keys.js` defines one `KEY_ACTIONS` table (id, keys, label,
+  group, `enabled`, `run`). The key handler and the `?` overlay both read it, so a shortcut
+  cannot be missing from the help. Story keys apply only on the Live demo view; elsewhere Space
+  scrolls natively, as does Space on a region reached with Tab; a held key acts once. Stage mode
+  toggles a `stage` class on `<body>`, persists in `localStorage` and requests full screen where
+  available (leaving full screen with the browser's Esc keeps it). Because it hides every step but
+  the current one, step errors are also written to `#stage-error`, the one error surface shown there.
+  `#toast` is always rendered (empty means invisible) so screen readers announce it.
+- **Accessibility tests.** `tests/e2e/test_a11y.py` runs axe-core (via the dev dependency
+  `axe-playwright-python`, bundled so it works offline) on every view with no serious or critical
+  violations, plus keyboard, reduced-motion and focus checks. `tests/test_token_contrast.py`
+  computes WCAG contrast ratios for the text and background token pairs in `styles.css` `:root`.
 
 ### Request-body limit
 

@@ -47,3 +47,24 @@ def test_ensure_fixtures_idempotent(tmp_path, monkeypatch):
     mtimes = {k: p.stat().st_mtime_ns for k, p in first.items()}
     second = ensure_fixtures(tmp_path)
     assert {k: p.stat().st_mtime_ns for k, p in second.items()} == mtimes
+
+
+def test_samples_are_deterministic():
+    from pqc_sign.fixtures import SAMPLES
+
+    assert list(SAMPLES) == ["contract", "invoice", "report", "signed", "corrupted", "not-a-pdf"]
+    for sample_id, spec in SAMPLES.items():
+        assert spec.id == sample_id and spec.title and spec.description
+        assert spec.kind in ("pdf", "invalid")
+        if sample_id != "signed":  # signed uses a key generated once per process
+            assert spec.build() == spec.build(), sample_id
+    assert SAMPLES["signed"].build() == SAMPLES["signed"].build()  # cached per process
+
+
+def test_sample_pdfs_are_labelled_as_sample_data():
+    from pqc_sign.fixtures import SAMPLES
+
+    for spec in SAMPLES.values():
+        if spec.kind == "pdf":
+            meta = PdfReader(io.BytesIO(spec.build())).metadata
+            assert "PQC Notary sample" in (meta.subject or ""), spec.id

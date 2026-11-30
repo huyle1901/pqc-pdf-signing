@@ -182,7 +182,9 @@ function renderMldsa(res) {
   const note = el("p", { class: "lab-note",
     text: "“Not checked”: the signer restarts at the first failing check; the later values are computed here only to show them." });
 
-  box.append(summary, el("div", { class: "lab-cols" }, bar, params), el("div", { class: "table-scroll" }, table), note);
+  // The table scrolls when there are many attempts: the scroll box takes focus so keys can scroll it.
+  const scroll = el("div", { class: "table-scroll", tabindex: "0", role: "region", "aria-label": `Signing attempts of ${res.algorithm}` }, table);
+  box.append(summary, el("div", { class: "lab-cols" }, bar, params), scroll, note);
 }
 
 // ------------------------------------------------------------------ SLH-DSA lab

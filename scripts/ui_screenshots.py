@@ -3,15 +3,20 @@
 Usage:
     uv run pqc-pdf ui --no-open --port 8799 &
     uv run python scripts/ui_screenshots.py --url http://127.0.0.1:8799/
+Covers Why now, the whole story, stage mode, Compare and the three Inside tabs at three viewports.
 Screenshots go to results/ui-screenshots/ (gitignored).
 """
 
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.e2e._helpers import settle  # noqa: E402  one shared "no animation running" wait
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "ui-screenshots"
 VIEWPORTS = {"1280x720": (1280, 720), "1920x1080": (1920, 1080), "390x844": (390, 844)}
@@ -22,6 +27,13 @@ def click(page: Page, text: str) -> None:
     page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
 
 
+def verdict_done(page: Page) -> None:
+    """Wait for the verdict motion: the class is set on the demo view, then removed again."""
+    page.wait_for_selector("#view-demo.stamp", state="attached")
+    page.wait_for_selector("#view-demo:not(.stamp)", state="attached")
+    settle(page)
+
+
 def lab_idle(page: Page, panel: str) -> None:
     page.wait_for_function(
         f"document.getElementById('{panel}').getAttribute('aria-busy') === 'false'"
@@ -30,10 +42,13 @@ def lab_idle(page: Page, panel: str) -> None:
 
 def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     seals = []
+    page.request.post(url + "api/reset")
     page.goto(url)
     page.wait_for_load_state("networkidle")
-    page.get_by_role("button", name="Start over").click()
-    page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
+    page.evaluate("localStorage.removeItem('pqc-notary-stage')")
+    settle(page)
+    page.screenshot(path=OUT / f"{tag}-00-whynow.png", full_page=True)
+    page.get_by_role("button", name="Start the demo").click()
     page.screenshot(path=OUT / f"{tag}-0-empty.png", full_page=True)
     click(page, "Create sample contract")
     page.select_option("#algorithm", algorithm)
@@ -41,22 +56,23 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     click(page, "Sign as Alice")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(500)
+    verdict_done(page)
     page.screenshot(path=OUT / f"{tag}-1-valid.png", full_page=True)
+    stage(page, tag)
     click(page, "Change 1,000,000 to 9,000,000")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(500)
+    verdict_done(page)
     page.screenshot(path=OUT / f"{tag}-2-invalid.png", full_page=True)
     click(page, "Forge and re-sign as Mallory")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(500)
+    verdict_done(page)
     page.screenshot(path=OUT / f"{tag}-3-untrusted.png", full_page=True)
     click(page, "Shadow update as Mallory")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(500)
+    verdict_done(page)
     page.screenshot(path=OUT / f"{tag}-4-shadow.png", full_page=True)
     click(page, "Inject a signing fault")
     page.locator("#fault-result").scroll_into_view_if_needed()
@@ -68,13 +84,24 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     return seals
 
 
+def stage(page: Page, tag: str) -> None:
+    """Stage mode (presenting) on the VALID verdict, with and without the report drawer."""
+    page.keyboard.press("s")
+    settle(page)
+    page.screenshot(path=OUT / f"{tag}-1s-stage.png")
+    page.get_by_role("button", name="Show report").click()
+    page.screenshot(path=OUT / f"{tag}-1s-stage-report.png")
+    page.get_by_role("button", name="Close report").click()
+    page.keyboard.press("s")
+
+
 def inside(page: Page, tag: str) -> None:
     """The three tabs of the Inside view, with real runs (the hypertree after its animation)."""
     page.get_by_role("button", name="Inside the algorithm").click()
     page.select_option("#mldsa-alg", "ML-DSA-44")
     page.get_by_role("button", name="Sign with the reference implementation").click()
     lab_idle(page, "panel-mldsa")
-    page.wait_for_timeout(1500)
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-7-mldsa.png", full_page=True)
 
     page.get_by_role("tab", name="SLH-DSA lab").click()
@@ -87,7 +114,8 @@ def inside(page: Page, tag: str) -> None:
         page.select_option("#slhdsa-flip", flip)
         page.get_by_role("button", name="Sign with liboqs and trace").click()
         lab_idle(page, "panel-slhdsa")
-        page.wait_for_timeout(2500)
+        page.wait_for_selector("#slhdsa-result svg.hypertree.drawn")
+        settle(page)
         page.screenshot(path=OUT / f"{tag}-{name}.png", full_page=True)
 
     page.get_by_role("tab", name="PDF anatomy").click()
@@ -95,6 +123,7 @@ def inside(page: Page, tag: str) -> None:
     page.select_option("#anatomy-doc", "shadowed")
     lab_idle(page, "panel-anatomy")
     page.locator("#anatomy-result .seg.k-appended").focus()
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-11-anatomy.png", full_page=True)
 
 

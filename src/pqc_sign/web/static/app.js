@@ -27,6 +27,7 @@ const ALGORITHM_NOTES = {
 const ui = {
   state: null,
   algorithms: [],
+  samples: [],
   currentDoc: "original",
   docMode: "text",
   textCache: new Map(),
@@ -67,14 +68,27 @@ function revealCurrentStep() {
   step.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
 }
 
+// The stage error belongs to the view and mode it appeared in: leaving either clears it.
+function clearStageError() {
+  $("#stage-error").textContent = "";
+}
+
 function clearErrors() {
   $$(".step .error").forEach((e) => (e.textContent = ""));
   $("#compare-error").textContent = "";
+  clearStageError();
 }
 
+// Step errors show inline under their step. Stage mode hides the steps that are not current, so
+// it shows them on one surface instead (#stage-error); styles.css picks which of the two is visible.
 function showError(stepName, message) {
-  const target = stepName === "compare" ? $("#compare-error") : $(`.step[data-step="${stepName}"] .error`);
+  if (stepName === "compare") {
+    $("#compare-error").textContent = message;
+    return;
+  }
+  const target = $(`.step[data-step="${stepName}"] .error`);
   if (target) target.textContent = message;
+  $("#stage-error").textContent = message;
 }
 
 // ------------------------------------------------------------------ actions
@@ -87,7 +101,8 @@ const actions = {
   async keygen() {
     const algorithm = $("#algorithm").value;
     const res = await api("POST", "/api/keygen", { algorithm });
-    $("#last-action").textContent = `${res.detail} Generated in ${fmtMs(res.keygen_ms)}.`;
+    const how = res.key_source === "stored" ? "Stored key (recording mode)." : `Generated in ${fmtMs(res.keygen_ms)}.`;
+    $("#last-action").textContent = `${res.detail} ${how}`;
     ui.currentDoc = "original";
   },
   async sign() {
@@ -120,6 +135,54 @@ const actions = {
   },
 };
 
+// Which step owns each story action (errors are shown under that step).
+const ACTION_STEP = {
+  contract: "contract",
+  keygen: "key",
+  sign: "sign",
+  verify: "verify",
+  tamper: "tamper",
+  forge: "forge",
+  shadow: "scenes",
+  fault: "scenes",
+};
+
+// Story steps in order, each with its actions in order; the keyboard runs the first one available.
+const STEP_ORDER = [...new Set(Object.values(ACTION_STEP))].map((step) => [
+  step,
+  Object.keys(ACTION_STEP).filter((action) => ACTION_STEP[action] === step),
+]);
+
+// The one entry point for story actions: buttons and keyboard shortcuts both call it.
+function runAction(name) {
+  return run(ACTION_STEP[name], actions[name]);
+}
+
+// The action of the first enabled, unfinished step (the step marked current), or null.
+function nextStoryAction() {
+  const st = ui.state;
+  if (ui.busy || !st) return null;
+  for (const [step, names] of STEP_ORDER) {
+    const s = stepState(step, st);
+    if (!s.enabled || s.done) continue;
+    const available = names.find((name) => sceneAvailable($(`[data-action="${name}"]`), st));
+    return available ?? null;
+  }
+  return null;
+}
+
+// Document roles in tab order; the shortcuts 1-5 and the arrow keys walk this list.
+const DOC_ORDER = ["original", "signed", "tampered", "forged", "shadowed"];
+
+function docAvailable(role) {
+  return !ui.busy && Boolean(ui.state && ui.state.documents[role]);
+}
+
+function showDocument(role) {
+  ui.currentDoc = role;
+  render();
+}
+
 async function upload(file) {
   await run("contract", async () => {
     const form = new FormData();
@@ -129,6 +192,20 @@ async function upload(file) {
     ui.currentDoc = "original";
   });
   $("#upload").value = "";
+}
+
+async function loadSample(id) {
+  await run("contract", async () => {
+    const res = await api("POST", `/api/sample/${encodeURIComponent(id)}`);
+    $("#last-action").textContent = res.detail;
+    ui.currentDoc = "original";
+  });
+}
+
+function fillSamples() {
+  const select = $("#sample");
+  select.append(el("option", { value: "", text: "Choose a sample document…" }));
+  for (const s of ui.samples) select.append(el("option", { value: s.id, text: s.title, title: s.description }));
 }
 
 async function reset() {
@@ -202,6 +279,12 @@ function renderSteps(st) {
   const fileLabel = $("label.file-button");
   fileLabel.classList.toggle("disabled", ui.busy);
   $("#upload").disabled = ui.busy;
+  $("#sample").disabled = ui.busy;
+  $("#load-sample").disabled = ui.busy || !$("#sample").value;
+  $("#recording-badge").hidden = !(st && st.recording);
+  const badgeText = st && st.recording_notice ? `Recording keys: ${st.recording_notice}` : "Recording keys";
+  $("#recording-badge").textContent = badgeText;
+  $("#recording-badge").title = badgeText; // the badge is cut short with an ellipsis: the title has it all
   $("#algorithm").disabled = ui.busy || !(st && st.documents.original);
   $("#encoding").disabled = ui.busy || !(st && st.alice);
 
@@ -274,7 +357,13 @@ function renderDocument(st) {
     } else {
       showPageText(ui.currentDoc, version);
     }
-    const name = ui.currentDoc === "original" && st.source_name ? st.source_name : DOC_NAMES[ui.currentDoc];
+    const sample = ui.samples.find((s) => s.id === st.source_sample);
+    const name =
+      ui.currentDoc === "original" && sample
+        ? `Sample: ${sample.title}`
+        : ui.currentDoc === "original" && st.source_name
+          ? st.source_name
+          : DOC_NAMES[ui.currentDoc];
     $("#doc-meta").textContent = `${name} · ${fmtBytes(doc.bytes)}`;
   }
   renderSeal(st);
@@ -321,13 +410,21 @@ function renderSeal(st) {
   $("#seal-sub").textContent = v.algorithm ? `${STATUS_SUB[v.status]} · ${v.algorithm}` : STATUS_SUB[v.status];
 }
 
+// Longest verdict motion in styles.css (seal stamp, then the checks one by one), with margin.
+const STAMP_MS = 1400;
+let stampTimer = null;
+
 function stampSeal() {
-  // re-render first so the seal exists, then replay the stamp animation once
+  // Re-render first so the seal exists, then play the verdict motion once: the class on the demo
+  // view stamps the seal and reveals the checks. It is removed afterwards, so a later re-render
+  // (which rebuilds the checklist) does not replay it.
   requestAnimationFrame(() => {
-    const seal = $("#seal");
-    seal.classList.remove("stamp");
-    void seal.offsetWidth;
-    seal.classList.add("stamp");
+    const view = $("#view-demo");
+    view.classList.remove("stamp");
+    void view.offsetWidth;
+    view.classList.add("stamp");
+    clearTimeout(stampTimer);
+    stampTimer = setTimeout(() => view.classList.remove("stamp"), STAMP_MS);
   });
 }
 
@@ -484,14 +581,41 @@ function renderCompare() {
 
 // ------------------------------------------------------------------ wiring
 
-function switchView(view) {
+// One mapping table: view name <-> URL hash <-> main element.
+const VIEWS = ["whynow", "demo", "compare", "inside"];
+
+function viewFromHash() {
+  const name = location.hash.slice(1);
+  return VIEWS.includes(name) ? name : "whynow";
+}
+
+let currentView = null;
+
+function switchView(view, focus = false) {
+  currentView = view;
+  clearStageError();
   for (const b of $$(".view-tab")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
-  $("#view-demo").hidden = view !== "demo";
-  $("#view-compare").hidden = view !== "compare";
-  $("#view-inside").hidden = view !== "inside";
+  for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   if (view === "inside") insideShown(ui.currentDoc);
   document.body.classList.toggle("demo-mode", view === "demo");
+  if (focus) {
+    // Each view names its title with aria-labelledby; that heading is always rendered (the live
+    // demo has a visually hidden one, because stage mode hides its first step heading).
+    const heading = document.getElementById($(`#view-${view}`).getAttribute("aria-labelledby"));
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
 }
+
+// Controls switch at once and record the view in the hash; hashchange (back/forward) switches too.
+function goToView(view) {
+  switchView(view, true);
+  location.hash = view;
+}
+
+window.addEventListener("hashchange", () => {
+  if (viewFromHash() !== currentView) switchView(viewFromHash(), true);
+});
 
 function fillAlgorithms() {
   const select = $("#algorithm");
@@ -510,22 +634,21 @@ function fillAlgorithms() {
 }
 
 async function init() {
+  switchView(viewFromHash());
   for (const b of $$("[data-action]")) {
-    const step = b.closest(".step").dataset.step;
-    b.addEventListener("click", () => run(step, actions[b.dataset.action]));
+    b.addEventListener("click", () => runAction(b.dataset.action));
   }
   $("#upload").addEventListener("change", (e) => {
     const file = e.target.files[0];
     if (file) upload(file);
   });
+  $("#sample").addEventListener("change", render);
+  $("#load-sample").addEventListener("click", () => loadSample($("#sample").value));
   $("#reset").addEventListener("click", reset);
   for (const tab of $$(".doc-tabs [role=tab]")) {
-    tab.addEventListener("click", () => {
-      ui.currentDoc = tab.dataset.doc;
-      render();
-    });
+    tab.addEventListener("click", () => showDocument(tab.dataset.doc));
   }
-  for (const b of $$(".view-tab")) b.addEventListener("click", () => switchView(b.dataset.view));
+  for (const b of $$(".view-tab")) b.addEventListener("click", () => goToView(b.dataset.view));
   for (const b of $$(".doc-mode button")) {
     b.addEventListener("click", () => {
       ui.docMode = b.dataset.mode;
@@ -546,10 +669,16 @@ async function init() {
     });
   }
 
-  const [state, algs] = await Promise.all([api("GET", "/api/state"), api("GET", "/api/algorithms")]);
+  const [state, algs, samples] = await Promise.all([
+    api("GET", "/api/state"),
+    api("GET", "/api/algorithms"),
+    api("GET", "/api/samples"),
+  ]);
   ui.state = state;
   ui.algorithms = algs.algorithms;
+  ui.samples = samples.samples;
   fillAlgorithms();
+  fillSamples();
   if (state.algorithm) $("#algorithm").value = state.algorithm;
   render();
 }

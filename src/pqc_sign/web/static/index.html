@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%231F7A4D' stroke-width='4'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
-<body class="demo-mode">
+<body>
   <header class="masthead">
     <div class="brand">
       <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
@@ -20,281 +20,325 @@
         <h1>PQC Notary</h1>
         <p class="tagline">Sign a contract with post-quantum signatures, then watch what an attacker can and cannot do.</p>
       </div>
+      <span class="badge" id="recording-badge" hidden>Recording keys</span>
     </div>
-    <nav class="views" aria-label="Views">
-      <button type="button" class="view-tab" data-view="demo" aria-pressed="true">Live demo</button>
-      <button type="button" class="view-tab" data-view="compare" aria-pressed="false">Compare algorithms</button>
-      <button type="button" class="view-tab" data-view="inside" aria-pressed="false">Inside the algorithm</button>
-      <button type="button" class="quiet" id="reset">Start over</button>
-    </nav>
+    <div class="masthead-controls">
+      <nav class="views" aria-label="Views">
+        <button type="button" class="view-tab" data-view="whynow" aria-pressed="true">Why now</button>
+        <button type="button" class="view-tab" data-view="demo" aria-pressed="false">Live demo</button>
+        <button type="button" class="view-tab" data-view="compare" aria-pressed="false">Compare algorithms</button>
+        <button type="button" class="view-tab" data-view="inside" aria-pressed="false">Inside the algorithm</button>
+      </nav>
+      <div class="tools" role="group" aria-label="Presenter tools">
+        <button type="button" class="quiet" id="stage-toggle" aria-pressed="false">Stage</button>
+        <button type="button" class="quiet" id="shortcuts-button" aria-haspopup="dialog">Shortcuts</button>
+        <button type="button" class="quiet" id="reset">Start over</button>
+      </div>
+    </div>
   </header>
 
-  <main id="view-demo" class="bench">
-    <section class="steps" aria-label="Demo steps">
-      <ol>
-        <li class="step" data-step="contract">
-          <h2>Prepare the contract</h2>
-          <p>A sales contract worth <strong>1,000,000 VND</strong>, or any PDF of your own.</p>
-          <div class="actions">
-            <button type="button" class="primary" data-action="contract">Create sample contract</button>
-            <label class="secondary file-button">
-              Upload a PDF
-              <input type="file" id="upload" accept="application/pdf,.pdf">
-            </label>
-          </div>
-          <p class="error" role="alert"></p>
-        </li>
-
-        <li class="step" data-step="key">
-          <h2>Give Alice a key</h2>
-          <p>The notary CA certifies it, so anyone who trusts the CA can trust Alice.</p>
-          <label class="field" for="algorithm">Signature algorithm</label>
-          <select id="algorithm"></select>
-          <div class="actions">
-            <button type="button" class="primary" data-action="keygen">Generate Alice's key</button>
-          </div>
-          <p class="hint" id="key-hint"></p>
-          <p class="error" role="alert"></p>
-        </li>
-
-        <li class="step" data-step="sign">
-          <h2>Alice signs</h2>
-          <p>The signature is appended after the original bytes, which stay untouched.</p>
-          <label class="field" for="encoding">Store the signature as</label>
-          <select id="encoding">
-            <option value="base64">Base64 text</option>
-            <option value="binary">Binary stream (smaller)</option>
-          </select>
-          <div class="actions">
-            <button type="button" class="primary" data-action="sign">Sign as Alice</button>
-          </div>
-          <p class="error" role="alert"></p>
-        </li>
-
-        <li class="step" data-step="verify">
-          <h2>Bob verifies</h2>
-          <p>Bob checks the document on screen. He trusts the notary CA, not individual keys.</p>
-          <div class="actions">
-            <button type="button" class="primary" data-action="verify">Verify as Bob</button>
-          </div>
-          <p class="error" role="alert"></p>
-        </li>
-
-        <li class="step" data-step="tamper">
-          <h2>Mallory edits the contract</h2>
-          <p>She changes the signed bytes but cannot produce Alice's signature.</p>
-          <div class="actions">
-            <button type="button" class="danger" data-action="tamper">Change 1,000,000 to 9,000,000</button>
-          </div>
-          <p class="error" role="alert"></p>
-        </li>
-
-        <li class="step" data-step="forge">
-          <h2>Mallory signs it herself</h2>
-          <p>She edits the amount and re-signs with her own key, embedding it in the file.</p>
-          <div class="actions">
-            <button type="button" class="danger" data-action="forge">Forge and re-sign as Mallory</button>
-          </div>
-          <p class="error" role="alert"></p>
-        </li>
-
-        <li class="step" data-step="scenes">
-          <h2>Two newer attacks</h2>
-          <div class="scene">
-            <p>Mallory appends a revision that shows 9,000,000 and leaves the signed bytes untouched.</p>
-            <div class="actions">
-              <button type="button" class="danger" data-action="shadow" data-scene="shadow">Shadow update as Mallory</button>
-            </div>
-            <p class="hint" id="shadow-hint" hidden>Needs the sample contract: this document has no 1,000,000 amount to rewrite.</p>
-          </div>
-          <div class="scene">
-            <p>Simulated fault: one bit of the finished SLH-DSA signature is flipped before the signer's self-check. The signer verifies its own signature before writing the PDF.</p>
-            <div class="actions">
-              <button type="button" class="danger" data-action="fault">Inject a signing fault</button>
-            </div>
-            <div class="fault-result" id="fault-result" role="status" hidden></div>
-          </div>
-          <p class="error" role="alert"></p>
-        </li>
-      </ol>
-
-      <div class="trust" aria-live="polite">
-        <h2>Bob's trust</h2>
-        <ul id="trust-list">
-          <li class="empty">Loading…</li>
-        </ul>
+  <main id="main">
+    <section id="view-whynow" class="view whynow" aria-labelledby="whynow-title">
+      <div class="whynow-head">
+        <h2 id="whynow-title">Why now</h2>
+        <p>Post-quantum signatures went from draft to deployed standards in about two years, and the dates below are why signing a PDF with them is worth showing today.</p>
       </div>
+      <ol class="timeline" id="timeline" aria-label="Post-quantum signature timeline"></ol>
+      <p class="whynow-close">Standards are ready and software is catching up. <button type="button" class="primary" id="start-demo">Start the demo</button></p>
     </section>
 
-    <section class="desk" aria-label="Document">
-      <div class="doc-bar">
-      <div class="doc-tabs" role="tablist" aria-label="Document versions">
-        <button type="button" role="tab" data-doc="original" aria-selected="true" disabled>Original</button>
-        <button type="button" role="tab" data-doc="signed" aria-selected="false" disabled>Signed<span class="tab-long"> by Alice</span></button>
-        <button type="button" role="tab" data-doc="tampered" aria-selected="false" disabled>Edited<span class="tab-long"> by Mallory</span></button>
-        <button type="button" role="tab" data-doc="forged" aria-selected="false" disabled>Forged<span class="tab-long"> by Mallory</span></button>
-        <button type="button" role="tab" data-doc="shadowed" aria-selected="false" disabled>Shadow<span class="tab-long"> update</span></button>
-      </div>
-      <div class="doc-mode" role="group" aria-label="Preview">
-        <button type="button" data-mode="text" aria-pressed="true">Page text</button>
-        <button type="button" data-mode="pdf" aria-pressed="false">PDF file</button>
-      </div>
-      </div>
-      <div class="paper-wrap">
-        <div class="paper" id="paper">
-          <div class="empty-doc" id="empty-doc">
-            <p>Create the sample contract or upload a PDF to begin.</p>
-          </div>
-          <article id="page-text" class="page-text" hidden></article>
-          <iframe id="pdf" title="Document preview" hidden></iframe>
-        </div>
-        <div class="seal" id="seal" role="status" aria-live="assertive" hidden>
-          <span class="seal-label" id="seal-label"></span>
-          <span class="seal-sub" id="seal-sub"></span>
-        </div>
-      </div>
-      <p class="doc-meta" id="doc-meta"></p>
-    </section>
+    <section id="view-demo" class="view bench" aria-labelledby="demo-title" hidden>
+      <h2 class="sr-only" id="demo-title">Live demo</h2>
+      <section class="steps" aria-label="Demo steps">
+        <ol>
+          <li class="step" data-step="contract">
+            <h2>Prepare the contract</h2>
+            <p>A sales contract worth <strong>1,000,000 VND</strong>, or any PDF of your own.</p>
+            <div class="actions">
+              <button type="button" class="primary" data-action="contract">Create sample contract</button>
+              <label class="secondary file-button">
+                Upload a PDF
+                <input type="file" id="upload" accept="application/pdf,.pdf">
+              </label>
+            </div>
+            <label class="field" for="sample">Sample data</label>
+            <div class="actions">
+              <select id="sample"></select>
+              <button type="button" class="secondary" id="load-sample" disabled>Load sample</button>
+            </div>
+            <p class="error" role="alert"></p>
+          </li>
 
-    <aside class="report" aria-label="Signature report">
-      <h2>Signature report</h2>
-      <div id="report-empty" class="report-empty">
-        <p>Results of each step appear here: sizes, timings and fingerprints.</p>
-      </div>
+          <li class="step" data-step="key">
+            <h2>Give Alice a key</h2>
+            <p>The notary CA certifies it, so anyone who trusts the CA can trust Alice.</p>
+            <label class="field" for="algorithm">Signature algorithm</label>
+            <select id="algorithm"></select>
+            <div class="actions">
+              <button type="button" class="primary" data-action="keygen">Generate Alice's key</button>
+            </div>
+            <p class="hint" id="key-hint"></p>
+            <p class="error" role="alert"></p>
+          </li>
 
-      <section id="report-verify" class="report-block" hidden>
-        <h3>Last verification</h3>
-        <p class="verdict" id="verdict"></p>
-        <p class="verdict-detail" id="verdict-detail"></p>
-        <ul class="checklist" id="verify-checks" aria-label="Verification checks"></ul>
-        <div class="file-map" id="verify-map" hidden></div>
-        <dl class="facts" id="verify-facts"></dl>
+          <li class="step" data-step="sign">
+            <h2>Alice signs</h2>
+            <p>The signature is appended after the original bytes, which stay untouched.</p>
+            <label class="field" for="encoding">Store the signature as</label>
+            <select id="encoding">
+              <option value="base64">Base64 text</option>
+              <option value="binary">Binary stream (smaller)</option>
+            </select>
+            <div class="actions">
+              <button type="button" class="primary" data-action="sign">Sign as Alice</button>
+            </div>
+            <p class="error" role="alert"></p>
+          </li>
+
+          <li class="step" data-step="verify">
+            <h2>Bob verifies</h2>
+            <p>Bob checks the document on screen. He trusts the notary CA, not individual keys.</p>
+            <div class="actions">
+              <button type="button" class="primary" data-action="verify">Verify as Bob</button>
+            </div>
+            <p class="error" role="alert"></p>
+          </li>
+
+          <li class="step" data-step="tamper">
+            <h2>Mallory edits the contract</h2>
+            <p>She changes the signed bytes but cannot produce Alice's signature.</p>
+            <div class="actions">
+              <button type="button" class="danger" data-action="tamper">Change 1,000,000 to 9,000,000</button>
+            </div>
+            <p class="error" role="alert"></p>
+          </li>
+
+          <li class="step" data-step="forge">
+            <h2>Mallory signs it herself</h2>
+            <p>She edits the amount and re-signs with her own key, embedding it in the file.</p>
+            <div class="actions">
+              <button type="button" class="danger" data-action="forge">Forge and re-sign as Mallory</button>
+            </div>
+            <p class="error" role="alert"></p>
+          </li>
+
+          <li class="step" data-step="scenes">
+            <h2>Two newer attacks</h2>
+            <div class="scene">
+              <p>Mallory appends a revision that shows 9,000,000 and leaves the signed bytes untouched.</p>
+              <div class="actions">
+                <button type="button" class="danger" data-action="shadow" data-scene="shadow">Shadow update as Mallory</button>
+              </div>
+              <p class="hint" id="shadow-hint" hidden>Needs the sample contract: this document has no 1,000,000 amount to rewrite.</p>
+            </div>
+            <div class="scene">
+              <p>Simulated fault: one bit of the finished SLH-DSA signature is flipped before the signer's self-check. The signer verifies its own signature before writing the PDF.</p>
+              <div class="actions">
+                <button type="button" class="danger" data-action="fault">Inject a signing fault</button>
+              </div>
+              <div class="fault-result" id="fault-result" role="status" hidden></div>
+            </div>
+            <p class="error" role="alert"></p>
+          </li>
+        </ol>
+
+        <div class="trust" aria-live="polite">
+          <h2>Bob's trust</h2>
+          <ul id="trust-list">
+            <li class="empty">Loading…</li>
+          </ul>
+        </div>
       </section>
 
-      <section id="report-sign" class="report-block" hidden>
-        <h3>Alice's signature</h3>
-        <dl class="facts" id="sign-facts"></dl>
-        <div class="size-compare" id="size-compare"></div>
+      <section class="desk" aria-label="Document">
+        <div class="doc-bar">
+        <div class="doc-tabs" role="tablist" aria-label="Document versions">
+          <button type="button" role="tab" data-doc="original" aria-selected="true" disabled>Original</button>
+          <button type="button" role="tab" data-doc="signed" aria-selected="false" disabled>Signed<span class="tab-long"> by Alice</span></button>
+          <button type="button" role="tab" data-doc="tampered" aria-selected="false" disabled>Edited<span class="tab-long"> by Mallory</span></button>
+          <button type="button" role="tab" data-doc="forged" aria-selected="false" disabled>Forged<span class="tab-long"> by Mallory</span></button>
+          <button type="button" role="tab" data-doc="shadowed" aria-selected="false" disabled>Shadow<span class="tab-long"> update</span></button>
+        </div>
+        <div class="doc-tools">
+        <button type="button" class="quiet report-toggle" id="report-toggle" aria-expanded="false" aria-controls="report">Show report</button>
+        <div class="doc-mode" role="group" aria-label="Preview">
+          <button type="button" data-mode="text" aria-pressed="true">Page text</button>
+          <button type="button" data-mode="pdf" aria-pressed="false">PDF file</button>
+        </div>
+        </div>
+        </div>
+        <div class="paper-wrap">
+          <div class="paper" id="paper">
+            <div class="empty-doc" id="empty-doc">
+              <p>Create the sample contract or upload a PDF to begin.</p>
+            </div>
+            <article id="page-text" class="page-text" tabindex="0" aria-label="Page text" hidden></article>
+            <iframe id="pdf" title="Document preview" hidden></iframe>
+          </div>
+          <div class="seal" id="seal" role="status" aria-live="assertive" hidden>
+            <span class="seal-label" id="seal-label"></span>
+            <span class="seal-sub" id="seal-sub"></span>
+          </div>
+        </div>
+        <p class="doc-meta" id="doc-meta"></p>
       </section>
 
-      <p class="log" id="last-action" aria-live="polite"></p>
-    </aside>
-  </main>
+      <section class="report" id="report" aria-label="Signature report">
+        <div class="report-head">
+          <h2>Signature report</h2>
+          <button type="button" class="quiet report-close" id="report-close">Close report</button>
+        </div>
+        <div id="report-empty" class="report-empty">
+          <p>Results of each step appear here: sizes, timings and fingerprints.</p>
+        </div>
 
-  <main id="view-compare" class="compare" hidden>
-    <div class="compare-head">
-      <div>
-        <h2>Every algorithm on this contract</h2>
-        <p>Key generation, signature and verification for every algorithm on the current document: one warm-up run, then the median of 3 runs. Takes a few seconds; see the benchmark results for full statistics.</p>
+        <section id="report-verify" class="report-block" hidden>
+          <h3>Last verification</h3>
+          <p class="verdict" id="verdict"></p>
+          <p class="verdict-detail" id="verdict-detail"></p>
+          <ul class="checklist" id="verify-checks" aria-label="Verification checks"></ul>
+          <div class="file-map" id="verify-map" hidden></div>
+          <dl class="facts" id="verify-facts"></dl>
+        </section>
+
+        <section id="report-sign" class="report-block" hidden>
+          <h3>Alice's signature</h3>
+          <dl class="facts" id="sign-facts"></dl>
+          <div class="size-compare" id="size-compare"></div>
+        </section>
+
+        <p class="log" id="last-action" aria-live="polite"></p>
+      </section>
+    </section>
+
+    <section id="view-compare" class="view compare" aria-labelledby="compare-title" hidden>
+      <div class="compare-head">
+        <div>
+          <h2 id="compare-title">Every algorithm on this contract</h2>
+          <p>Key generation, signature and verification for every algorithm on the current document: one warm-up run, then the median of 3 runs. Takes a few seconds; see the benchmark results for full statistics.</p>
+        </div>
+        <button type="button" class="primary" id="run-compare">Run comparison</button>
       </div>
-      <button type="button" class="primary" id="run-compare">Run comparison</button>
-    </div>
-    <p class="error" id="compare-error" role="alert"></p>
-    <div class="table-wrap">
-      <table id="compare-table" hidden>
-        <thead>
-          <tr>
-            <th scope="col" data-sort="algorithm">Algorithm</th>
-            <th scope="col" data-sort="nist_level" class="num">NIST level</th>
-            <th scope="col" data-sort="sig_bytes" class="bar-col">Signature size</th>
-            <th scope="col" data-sort="pk_bytes" class="num">Public key</th>
-            <th scope="col" data-sort="bloat_pct" class="num">File growth</th>
-            <th scope="col" data-sort="keygen_ms" class="num">Key gen</th>
-            <th scope="col" data-sort="sign_ms" class="num">Sign</th>
-            <th scope="col" data-sort="verify_ms" class="num">Verify</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </main>
-
-  <main id="view-inside" class="inside" hidden>
-    <div class="inside-head">
-      <h2>Inside the algorithm</h2>
-      <p>Each view signs for real on this machine and draws only what that run returned.</p>
-    </div>
-    <div class="lab-tabs" role="tablist" aria-label="Inside the algorithm">
-      <button type="button" role="tab" id="tab-mldsa" aria-controls="panel-mldsa" aria-selected="true" tabindex="0">ML-DSA lab <span class="tab-sub">FIPS 204 · signing loop</span></button>
-      <button type="button" role="tab" id="tab-slhdsa" aria-controls="panel-slhdsa" aria-selected="false" tabindex="-1">SLH-DSA lab <span class="tab-sub">FIPS 205 · hypertree</span></button>
-      <button type="button" role="tab" id="tab-anatomy" aria-controls="panel-anatomy" aria-selected="false" tabindex="-1">PDF anatomy <span class="tab-sub">bytes of the file</span></button>
-    </div>
-
-    <section class="lab" id="panel-mldsa" role="tabpanel" aria-labelledby="tab-mldsa" aria-busy="false">
-      <form class="lab-bar" id="mldsa-form">
-        <div class="ctl">
-          <label for="mldsa-alg">Parameter set</label>
-          <select id="mldsa-alg">
-            <option value="ML-DSA-44">ML-DSA-44</option>
-            <option value="ML-DSA-65" selected>ML-DSA-65</option>
-            <option value="ML-DSA-87">ML-DSA-87</option>
-          </select>
-        </div>
-        <div class="ctl grow">
-          <label for="mldsa-msg">Message</label>
-          <input id="mldsa-msg" type="text" maxlength="1024" value="Alice pays Bob 1,000,000 VND" autocomplete="off" spellcheck="false">
-        </div>
-        <button type="submit" class="primary">Sign with the reference implementation</button>
-      </form>
-      <p class="error" role="alert"></p>
-      <p class="lab-status sr-only" role="status"></p>
-      <p class="lab-intro">ML-DSA signs by trial (FIPS 204, Algorithm 7). Each attempt masks the secret key with fresh randomness and is kept only if four checks pass; otherwise it is thrown away so the signature leaks nothing. The instrumented reference implementation replays every attempt, then liboqs verifies the result.</p>
-      <div class="lab-result" id="mldsa-result">
-        <p class="lab-empty">Sign a message to see every attempt of the signing loop.</p>
+      <p class="error" id="compare-error" role="alert"></p>
+      <div class="table-wrap">
+        <table id="compare-table" hidden>
+          <thead>
+            <tr>
+              <th scope="col" data-sort="algorithm"><button type="button" class="sort">Algorithm</button></th>
+              <th scope="col" data-sort="nist_level" class="num"><button type="button" class="sort">NIST level</button></th>
+              <th scope="col" data-sort="sig_bytes" class="bar-col"><button type="button" class="sort">Signature size</button></th>
+              <th scope="col" data-sort="pk_bytes" class="num"><button type="button" class="sort">Public key</button></th>
+              <th scope="col" data-sort="bloat_pct" class="num"><button type="button" class="sort">File growth</button></th>
+              <th scope="col" data-sort="keygen_ms" class="num"><button type="button" class="sort">Key gen</button></th>
+              <th scope="col" data-sort="sign_ms" class="num"><button type="button" class="sort">Sign</button></th>
+              <th scope="col" data-sort="verify_ms" class="num"><button type="button" class="sort">Verify</button></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </div>
     </section>
 
-    <section class="lab" id="panel-slhdsa" role="tabpanel" aria-labelledby="tab-slhdsa" aria-busy="false" hidden>
-      <form class="lab-bar" id="slhdsa-form">
-        <div class="ctl">
-          <label for="slhdsa-alg">Parameter set</label>
-          <select id="slhdsa-alg">
-            <option value="SLH-DSA-SHA2-128s">SLH-DSA-SHA2-128s</option>
-            <option value="SLH-DSA-SHA2-128f" selected>SLH-DSA-SHA2-128f</option>
-            <option value="SLH-DSA-SHAKE-128s">SLH-DSA-SHAKE-128s</option>
-            <option value="SLH-DSA-SHAKE-128f">SLH-DSA-SHAKE-128f</option>
-            <option value="SLH-DSA-SHA2-192f">SLH-DSA-SHA2-192f</option>
-            <option value="SLH-DSA-SHA2-256s">SLH-DSA-SHA2-256s</option>
-            <option value="SLH-DSA-SHA2-256f">SLH-DSA-SHA2-256f</option>
-          </select>
-        </div>
-        <div class="ctl grow">
-          <label for="slhdsa-msg">Message</label>
-          <input id="slhdsa-msg" type="text" maxlength="1024" value="Alice pays Bob 1,000,000 VND" autocomplete="off" spellcheck="false">
-        </div>
-        <div class="ctl">
-          <label for="slhdsa-flip">Fault</label>
-          <select id="slhdsa-flip"></select>
-        </div>
-        <button type="submit" class="primary">Sign with liboqs and trace</button>
-      </form>
-      <p class="error" role="alert"></p>
-      <p class="lab-status sr-only" role="status"></p>
-      <p class="lab-intro">An SLH-DSA signature is a path (FIPS 205). The message selects a FORS key; a leaf of a layer-0 tree signs it, each tree's root is signed by a leaf of the tree above, and d layers later the path reaches the public root. liboqs signs; the path is recomputed from the signature bytes.</p>
-      <div class="lab-result" id="slhdsa-result">
-        <p class="lab-empty">Sign a message to trace its path up the hypertree. Pick a fault to flip one bit of the signature.</p>
+    <section id="view-inside" class="view inside" aria-labelledby="inside-title" hidden>
+      <div class="inside-head">
+        <h2 id="inside-title">Inside the algorithm</h2>
+        <p>Each view signs for real on this machine and draws only what that run returned.</p>
       </div>
+      <div class="lab-tabs" role="tablist" aria-label="Inside the algorithm">
+        <button type="button" role="tab" id="tab-mldsa" aria-controls="panel-mldsa" aria-selected="true" tabindex="0">ML-DSA lab <span class="tab-sub">FIPS 204 · signing loop</span></button>
+        <button type="button" role="tab" id="tab-slhdsa" aria-controls="panel-slhdsa" aria-selected="false" tabindex="-1">SLH-DSA lab <span class="tab-sub">FIPS 205 · hypertree</span></button>
+        <button type="button" role="tab" id="tab-anatomy" aria-controls="panel-anatomy" aria-selected="false" tabindex="-1">PDF anatomy <span class="tab-sub">bytes of the file</span></button>
+      </div>
+
+      <section class="lab" id="panel-mldsa" role="tabpanel" aria-labelledby="tab-mldsa" aria-busy="false">
+        <form class="lab-bar" id="mldsa-form">
+          <div class="ctl">
+            <label for="mldsa-alg">Parameter set</label>
+            <select id="mldsa-alg">
+              <option value="ML-DSA-44">ML-DSA-44</option>
+              <option value="ML-DSA-65" selected>ML-DSA-65</option>
+              <option value="ML-DSA-87">ML-DSA-87</option>
+            </select>
+          </div>
+          <div class="ctl grow">
+            <label for="mldsa-msg">Message</label>
+            <input id="mldsa-msg" type="text" maxlength="1024" value="Alice pays Bob 1,000,000 VND" autocomplete="off" spellcheck="false">
+          </div>
+          <button type="submit" class="primary">Sign with the reference implementation</button>
+        </form>
+        <p class="error" role="alert"></p>
+        <p class="lab-status sr-only" role="status"></p>
+        <p class="lab-intro">ML-DSA signs by trial (FIPS 204, Algorithm 7). Each attempt masks the secret key with fresh randomness and is kept only if four checks pass; otherwise it is thrown away so the signature leaks nothing. The instrumented reference implementation replays every attempt, then liboqs verifies the result.</p>
+        <div class="lab-result" id="mldsa-result">
+          <p class="lab-empty">Sign a message to see every attempt of the signing loop.</p>
+        </div>
+      </section>
+
+      <section class="lab" id="panel-slhdsa" role="tabpanel" aria-labelledby="tab-slhdsa" aria-busy="false" hidden>
+        <form class="lab-bar" id="slhdsa-form">
+          <div class="ctl">
+            <label for="slhdsa-alg">Parameter set</label>
+            <select id="slhdsa-alg">
+              <option value="SLH-DSA-SHA2-128s">SLH-DSA-SHA2-128s</option>
+              <option value="SLH-DSA-SHA2-128f" selected>SLH-DSA-SHA2-128f</option>
+              <option value="SLH-DSA-SHAKE-128s">SLH-DSA-SHAKE-128s</option>
+              <option value="SLH-DSA-SHAKE-128f">SLH-DSA-SHAKE-128f</option>
+              <option value="SLH-DSA-SHA2-192f">SLH-DSA-SHA2-192f</option>
+              <option value="SLH-DSA-SHA2-256s">SLH-DSA-SHA2-256s</option>
+              <option value="SLH-DSA-SHA2-256f">SLH-DSA-SHA2-256f</option>
+            </select>
+          </div>
+          <div class="ctl grow">
+            <label for="slhdsa-msg">Message</label>
+            <input id="slhdsa-msg" type="text" maxlength="1024" value="Alice pays Bob 1,000,000 VND" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="ctl">
+            <label for="slhdsa-flip">Fault</label>
+            <select id="slhdsa-flip"></select>
+          </div>
+          <button type="submit" class="primary">Sign with liboqs and trace</button>
+        </form>
+        <p class="error" role="alert"></p>
+        <p class="lab-status sr-only" role="status"></p>
+        <p class="lab-intro">An SLH-DSA signature is a path (FIPS 205). The message selects a FORS key; a leaf of a layer-0 tree signs it, each tree's root is signed by a leaf of the tree above, and d layers later the path reaches the public root. liboqs signs; the path is recomputed from the signature bytes.</p>
+        <div class="lab-result" id="slhdsa-result">
+          <p class="lab-empty">Sign a message to trace its path up the hypertree. Pick a fault to flip one bit of the signature.</p>
+        </div>
+      </section>
+
+      <section class="lab" id="panel-anatomy" role="tabpanel" aria-labelledby="tab-anatomy" aria-busy="false" hidden>
+        <form class="lab-bar" id="anatomy-form">
+          <div class="ctl">
+            <label for="anatomy-doc">Document</label>
+            <select id="anatomy-doc"></select>
+          </div>
+          <button type="submit" class="secondary">Show bytes</button>
+        </form>
+        <p class="error" role="alert"></p>
+        <p class="lab-status sr-only" role="status"></p>
+        <p class="lab-intro">Signing never rewrites the PDF: it appends one canonical update after the original bytes. Verification rebuilds that update from the signed fields and requires every byte after the signed content to match it.</p>
+        <div class="lab-result" id="anatomy-result">
+          <p class="lab-empty">Create the sample contract in the live demo first.</p>
+        </div>
+      </section>
     </section>
 
-    <section class="lab" id="panel-anatomy" role="tabpanel" aria-labelledby="tab-anatomy" aria-busy="false" hidden>
-      <form class="lab-bar" id="anatomy-form">
-        <div class="ctl">
-          <label for="anatomy-doc">Document</label>
-          <select id="anatomy-doc"></select>
-        </div>
-        <button type="submit" class="secondary">Show bytes</button>
-      </form>
-      <p class="error" role="alert"></p>
-      <p class="lab-status sr-only" role="status"></p>
-      <p class="lab-intro">Signing never rewrites the PDF: it appends one canonical update after the original bytes. Verification rebuilds that update from the signed fields and requires every byte after the signed content to match it.</p>
-      <div class="lab-result" id="anatomy-result">
-        <p class="lab-empty">Create the sample contract in the live demo first.</p>
-      </div>
-    </section>
+    <p class="toast" id="toast" role="status"></p>
+    <p class="stage-error" id="stage-error" role="alert"></p>
   </main>
+
+  <dialog id="shortcuts" aria-labelledby="shortcuts-title">
+    <div class="dialog-head">
+      <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+      <button type="button" class="primary" id="shortcuts-close">Close</button>
+    </div>
+    <div id="shortcuts-body"></div>
+  </dialog>
 
   <script src="/static/common.js"></script>
   <script src="/static/lab.js"></script>
+  <script src="/static/whynow.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/keys.js"></script>
 </body>
 </html>

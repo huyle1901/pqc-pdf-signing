@@ -12,7 +12,7 @@ import re
 import pytest
 from pypdf import PdfWriter
 
-from ._helpers import click, idle, watch
+from ._helpers import click, idle, open_demo, watch
 
 pytest.importorskip("playwright.sync_api")
 
@@ -67,6 +67,7 @@ def _sign_slhdsa(page, algorithm: str, flip: str = "") -> dict:
 def _story_to_signed(page, server: str, algorithm: str = "ML-DSA-44") -> None:
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     click(page, "Start over")
     click(page, "Create sample contract")
     page.select_option("#algorithm", algorithm)
@@ -124,6 +125,19 @@ def test_mldsa_lab_shows_gates_and_counter(server, browser):
     assert data["liboqs_verified"] is True and "✓ verifies" in text
     assert data["hedged"]["differ"] is True
     assert "two liboqs signatures of the same message differ" in text
+    page.close()
+
+
+def test_attempts_table_scrolls_by_keyboard(server, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    _open(page, server)
+    _sign_mldsa(page)
+    box = page.locator("#mldsa-result .table-scroll")
+    assert box.get_attribute("tabindex") == "0"
+    assert box.get_attribute("role") == "region"
+    assert "Signing attempts" in box.get_attribute("aria-label")
+    box.focus()
+    assert page.evaluate("document.activeElement.classList.contains('table-scroll')")
     page.close()
 
 
@@ -292,6 +306,7 @@ def test_shadow_scene_disabled_for_uploads_without_the_amount(server, browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     click(page, "Start over")
     page.set_input_files(
         "#upload",

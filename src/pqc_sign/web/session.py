@@ -24,7 +24,7 @@ from pypdf.errors import PyPdfError
 
 from pqc_sign.algorithms import core_algorithms, get_algorithm
 from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner, fingerprint, short_fingerprint
-from pqc_sign.fixtures import CONTRACT_AMOUNT, make_contract_pdf
+from pqc_sign.fixtures import CONTRACT_AMOUNT, SAMPLES, make_contract_pdf
 from pqc_sign.mldsa_trace import hedged_pair, trace_signing
 from pqc_sign.mldsa_trace import params as mldsa_params
 from pqc_sign.pdf_anatomy import segments
@@ -45,6 +45,7 @@ from pqc_sign.pki import issue_certificate
 from pqc_sign.rejection import EXPECTED_ITERATIONS
 from pqc_sign.slhdsa_trace import PARAMS, trace_signature
 from pqc_sign.slhdsa_trace import layout as slhdsa_layout
+from pqc_sign.web.recording_keys import RecordingKeys
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 DERIVED_ROLES = ("tampered", "forged", "shadowed")  # documents derived from "signed"
@@ -90,6 +91,23 @@ def _ms(start_ns: int) -> float:
     return round((time.perf_counter_ns() - start_ns) / 1e6, 3)
 
 
+def _validate_pdf(data: bytes) -> None:
+    """The one gate every document (upload or sample) passes before it becomes the original."""
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise UploadTooLarge(f"file too large: limit is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+    if not data.startswith(b"%PDF-"):
+        raise ValueError("this file is not a PDF (it does not start with %PDF-)")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        encrypted = reader.is_encrypted
+        if not encrypted:
+            _ = len(reader.pages)
+    except (PyPdfError, ValueError, KeyError, TypeError) as e:
+        raise ValueError(f"this PDF cannot be read ({e})") from e
+    if encrypted:
+        raise ValueError("encrypted (password-protected) PDFs are not supported")
+
+
 def _key_summary(kp: KeyPair | None) -> dict | None:
     if kp is None:
         return None
@@ -103,8 +121,10 @@ def _key_summary(kp: KeyPair | None) -> dict | None:
 
 
 class DemoSession:
-    def __init__(self, workdir: Path):
+    def __init__(self, workdir: Path, recording: bool = False):
         self.workdir = Path(workdir)
+        # recording: keep the CA and Alice's keys across resets and restarts
+        self._keys = RecordingKeys(self.workdir / "keys") if recording else None
         self._lock = threading.RLock()
         self._lab_lock = threading.Lock()  # labs never take the story lock while computing
         self._lab_keys: dict[str, KeyPair] = {}
@@ -124,14 +144,19 @@ class DemoSession:
 
     @_locked
     def reset(self) -> dict:
-        if self.workdir.exists():
-            shutil.rmtree(self.workdir)
-        self.workdir.mkdir(parents=True)
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        if self._keys is not None:
+            self._keys.clear_notice()
+        # Bob trusts this CA, not individual keys. Loaded before anything is deleted.
+        ca, _ = self._keypair_for("ca", CA_ALGORITHM)
+        for child in self.workdir.iterdir():
+            if self._keys is None or child != self._keys.directory:  # keys outlive "Start over"
+                shutil.rmtree(child) if child.is_dir() else child.unlink()
         self.source_name: str | None = None
+        self.source_sample: str | None = None
         self.alice: KeyPair | None = None
         self.alice_cert: bytes | None = None
-        with UnifiedSigner(CA_ALGORITHM) as ca:  # Bob trusts this CA, not individual keys
-            self.ca: KeyPair = ca.generate_keypair()
+        self.ca: KeyPair = ca
         self.mallory: KeyPair | None = None
         self.shadow_supported = False
         self.tamper_offset: int | None = None
@@ -140,6 +165,24 @@ class DemoSession:
         self.last_action: dict | None = None
         self.steps_done: list[str] = []
         return self.state()
+
+    def _keypair_for(self, name: str, algorithm: str) -> tuple[KeyPair, float | None]:
+        """A key pair and the time its generation took (None: the stored key was loaded).
+
+        Without recording the key is always fresh; in recording mode it is the stored one,
+        created on first use.
+        """
+        if self._keys is not None:
+            stored = self._keys.load(name, algorithm)
+            if stored is not None:
+                return stored, None
+        start = time.perf_counter_ns()
+        with UnifiedSigner(algorithm) as s:
+            kp = s.generate_keypair()
+        elapsed = _ms(start)
+        if self._keys is not None:
+            self._keys.save(name, kp)
+        return kp, elapsed
 
     def _file(self, role: str) -> Path:
         return self.workdir / f"{role}.pdf"
@@ -165,6 +208,8 @@ class DemoSession:
             self._file(role).unlink(missing_ok=True)
         if "tampered" in roles:
             self.tamper_offset = None
+        if "original" in roles:
+            self.source_sample = None
         self.steps_done = [s for s in self.steps_done if s not in ("sign", "verify", *roles)]
         if "signed" in roles:
             self.steps_done = [s for s in self.steps_done if s not in DERIVED_STEPS]
@@ -187,6 +232,9 @@ class DemoSession:
         return {
             "algorithm": self.alice.algorithm if self.alice else None,
             "source_name": self.source_name,
+            "source_sample": self.source_sample,
+            "recording": self._keys is not None,
+            "recording_notice": self._keys.notice if self._keys else None,
             "documents": documents,
             "alice": alice,
             "mallory": _key_summary(self.mallory),
@@ -217,29 +265,36 @@ class DemoSession:
 
     @_locked
     def upload(self, name: str, data: bytes) -> dict:
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise UploadTooLarge(f"file too large: limit is {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
-        if not data.startswith(b"%PDF-"):
-            raise ValueError("this file is not a PDF (it does not start with %PDF-)")
-        try:
-            reader = PdfReader(io.BytesIO(data))
-            encrypted = reader.is_encrypted
-            if not encrypted:
-                _ = len(reader.pages)
-        except (PyPdfError, ValueError, KeyError, TypeError) as e:
-            raise ValueError(f"this PDF cannot be read ({e})") from e
-        if encrypted:
-            raise ValueError("encrypted (password-protected) PDFs are not supported")
+        return self._accept_document(
+            name, data, "upload", f"Uploaded {Path(name).name or 'upload.pdf'}."
+        )
+
+    def samples(self) -> list[dict]:
+        return [
+            {"id": x.id, "title": x.title, "description": x.description, "kind": x.kind}
+            for x in SAMPLES.values()
+        ]
+
+    @_locked
+    def load_sample(self, sample_id: str) -> dict:
+        spec = SAMPLES[sample_id]  # KeyError for unknown ids
+        provider = (lambda name, alg: self._keypair_for(name, alg)[0]) if self._keys else None
+        data = spec.build(provider)
+        result = self._accept_document(
+            f"{spec.id}.pdf", data, "sample", f"Loaded sample document: {spec.title}."
+        )
+        self.source_sample = spec.id
+        return result
+
+    def _accept_document(self, name: str, data: bytes, action: str, detail: str) -> dict:
+        """Validate ``data`` and make it the original; uploads and samples share this path."""
+        _validate_pdf(data)
         with self._lock:
             self._clear(*ROLES)
             self._file("original").write_bytes(data)
             self.source_name = Path(name).name or "upload.pdf"
             self._done("contract")
-            self.last_action = {
-                "action": "upload",
-                "detail": f"Uploaded {self.source_name}.",
-                "bytes": len(data),
-            }
+            self.last_action = {"action": action, "detail": detail, "bytes": len(data)}
             return self.last_action
 
     # ------------------------------------------------------------------ step 2
@@ -251,20 +306,18 @@ class DemoSession:
         with self._lock:
             if self.alice is None or self.alice.algorithm != algorithm:
                 self._clear("signed", *DERIVED_ROLES)
-            start = time.perf_counter_ns()
-            with UnifiedSigner(algorithm) as s:
-                self.alice = s.generate_keypair()
+            self.alice, keygen_ms = self._keypair_for("alice", algorithm)
             with UnifiedSigner(self.ca.algorithm) as ca:
                 ca.load_keypair(self.ca)
                 self.alice_cert = issue_certificate(
                     ca, "Alice", self.alice.algorithm, self.alice.public_key
                 )
-            elapsed = _ms(start)
             self._done("key")
             self.last_action = {
                 "action": "keygen",
                 "detail": f"Alice generated a {algorithm} key pair.",
-                "keygen_ms": elapsed,
+                "key_source": "stored" if keygen_ms is None else "generated",
+                "keygen_ms": keygen_ms,
                 **_key_summary(self.alice),
                 "sk_bytes": len(self.alice.secret_key),
             }

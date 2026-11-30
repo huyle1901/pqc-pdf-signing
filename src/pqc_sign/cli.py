@@ -251,12 +251,29 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     import uvicorn
 
     from pqc_sign.web.app import create_app
+    from pqc_sign.web.recording_keys import RecordingKeys
 
+    workdir = None
+    if args.recording:
+        workdir = Path.home() / ".pqc-notary-recording"
+        keys = workdir / "keys"
+        try:
+            RecordingKeys(
+                keys
+            )  # creates the private directory: fail here, not on the first request
+        except OSError as e:
+            raise CliError(f"cannot use the recording key directory {keys}: {e.strerror}") from e
+        print(f"recording keys kept in {keys}")
     url = f"http://{args.host}:{args.port}/"
     print(f"PQC Notary demo UI on {url}  (Ctrl+C to stop)")
     if not args.no_open:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(
+        create_app(workdir, recording=args.recording),
+        host=args.host,
+        port=args.port,
+        log_level="warning",
+    )
     return 0
 
 
@@ -366,6 +383,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-open", action="store_true", help="do not open a browser")
+    p.add_argument(
+        "--recording",
+        action="store_true",
+        help="keep the CA and Alice's keys across restarts (repeatable fingerprints)",
+    )
     p.set_defaults(func=_cmd_ui)
     return parser
 
