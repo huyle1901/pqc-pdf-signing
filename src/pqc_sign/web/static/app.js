@@ -590,7 +590,9 @@ function switchView(view, focus = false) {
   if (view === "inside") insideShown(ui.currentDoc);
   document.body.classList.toggle("demo-mode", view === "demo");
   if (focus) {
-    const heading = $("h2", $(`#view-${view}`));
+    // Each view names its title with aria-labelledby; that heading is always rendered (the live
+    // demo has a visually hidden one, because stage mode hides its first step heading).
+    const heading = document.getElementById($(`#view-${view}`).getAttribute("aria-labelledby"));
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
   }

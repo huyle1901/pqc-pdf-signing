@@ -335,3 +335,25 @@ def test_a_held_key_acts_once(server, browser):
     assert "Press R again" in page.inner_text("#toast")
     assert _sign_state(page) == "contract"
     page.close()
+
+
+def test_focus_follows_the_view_in_stage_mode(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.press("s")
+    for key, title in (
+        ("w", "whynow-title"),
+        ("d", "demo-title"),
+        ("c", "compare-title"),
+        ("i", "inside-title"),
+    ):
+        page.keyboard.press(key)
+        assert page.evaluate("document.activeElement.id") == title
+        reachable = page.evaluate(
+            """() => {
+              const n = document.activeElement, s = getComputedStyle(n);
+              return s.display !== 'none' && s.visibility !== 'hidden' && n.getClientRects().length > 0
+                && n.closest('[hidden]') === null;
+            }"""
+        )
+        assert reachable
+    page.close()

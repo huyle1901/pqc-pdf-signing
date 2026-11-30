@@ -88,7 +88,7 @@ def test_focus_moves_to_the_view_heading(server, browser):
     focused = page.evaluate(
         "document.activeElement.tagName + ':' + document.activeElement.textContent"
     )
-    assert focused == "H2:Prepare the contract"
+    assert focused == "H2:Live demo"
     page.get_by_role("button", name="Why now").click()
     assert page.evaluate("document.activeElement.id") == "whynow-title"
     page.close()
@@ -100,7 +100,7 @@ def test_d_opens_the_live_demo_from_why_now(server, browser):
     page.keyboard.press("d")
     assert page.url.endswith("#demo")
     assert page.locator("#view-demo").is_visible() and page.locator("#view-whynow").is_hidden()
-    assert page.evaluate("document.activeElement.textContent") == "Prepare the contract"
+    assert page.evaluate("document.activeElement.id") == "demo-title"
     assert errors == [] and foreign == []
     page.close()
 

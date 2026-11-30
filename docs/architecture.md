@@ -95,7 +95,7 @@ layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab
   coverage). `static/whynow.js` renders it; the page opens on this view.
 - **Views and the URL.** Four views (`whynow`, `demo`, `compare`, `inside`) live in one
   `<main>`; `app.js` keeps the current one in `location.hash` and moves focus to the view's
-  heading on every switch. The page has a single `<main>` landmark (tested).
+  title (the heading its `aria-labelledby` names; always rendered, also in stage mode) on every switch. The page has a single `<main>` landmark (tested).
 - **Keyboard and stage mode.** `static/keys.js` defines one `KEY_ACTIONS` table (id, keys, label,
   group, `enabled`, `run`). The key handler and the `?` overlay both read it, so a shortcut
   cannot be missing from the help. Story keys apply only on the Live demo view; elsewhere Space
