@@ -1,4 +1,5 @@
 import base64
+import re
 
 import pytest
 from pypdf import PdfReader
@@ -53,8 +54,10 @@ def test_segments_contiguous_and_typed(contract, signer):
         _assert_contiguous(segs, len(signed))
         assert [s["kind"] for s in segs] == ["original", "update", "signature", "update"]
         assert segs[0]["end"] == len(contract)
-        n = len(contract)
-        assert segs[0]["label"] == f"Signed range, bytes 0–{n - 1:,} ({n:,} B)"
+        assert segs[0]["label"] == "Signed range"
+        assert segs[1]["label"] == "Signature update, fields"
+        assert segs[2]["label"] == f"Signature value, {signer.keypair.algorithm}"
+        assert segs[3]["label"] == "Signature update, trailer"
 
 
 @pytest.mark.parametrize("enc", ["base64", "binary"])
@@ -135,6 +138,16 @@ def test_faulty_signer_rejects_out_of_range_offset(offset):
         s.generate_keypair()
         with pytest.raises(ValueError, match="outside the signature"):
             FaultySigner(s, layer_offset=offset).sign(b"m")
+
+
+def test_labels_are_names_without_byte_numbers(contract, signer):
+    """Range and size come from start/end only; the UI composes them once."""
+    signed = sign_bytes(contract, signer)
+    broken = bytearray(signed)
+    broken[len(contract) + 3] ^= 1
+    for data in (contract, signed, signed + b"x", bytes(broken)):
+        for s in segments(data):
+            assert not re.search(r"\bbytes?\b|\(\S+ B\)|\d,\d{3}", s["label"]), s
 
 
 def test_segments_empty_and_labels(contract, signer):

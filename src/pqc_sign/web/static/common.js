@@ -103,6 +103,11 @@ async function api(method, path, body) {
 
 // ------------------------------------------------------------------ byte bar
 
+// "bytes a–b, size" of a part: the one place a byte range is worded (aria-label, tooltip, lists).
+function byteSpan(p) {
+  return `bytes ${fmtInt(p.start)}–${fmtInt(Math.max(p.end - 1, p.start))}, ${fmtBytes(p.end - p.start)}`;
+}
+
 // A bar of contiguous byte ranges, each part's width proportional to its size.
 // parts: [{start, end, label, cls, title?}]. Every part is focusable when `focusable` is set,
 // and its label shows on hover and focus; a text list for screen readers sits beside it.
@@ -113,13 +118,13 @@ function byteBar(parts, { focusable = true, caption = "Byte layout", marks = [] 
   let at = 0;
   for (const p of parts) {
     const size = p.end - p.start;
-    const desc = `${p.label}: bytes ${fmtInt(p.start)}–${fmtInt(Math.max(p.end - 1, p.start))}, ${fmtBytes(size)}`;
+    const desc = `${p.label}: ${byteSpan(p)}`;
     const seg = el("span", { class: `seg ${p.cls || ""}`.trim(), role: "listitem", "aria-label": desc });
     seg.style.flexGrow = String(size);
     seg.style.flexBasis = "0";
     if (focusable) seg.tabIndex = 0;
     const tip = el("span", { class: "seg-tip", "aria-hidden": "true" },
-      el("strong", { text: p.label }), el("span", { text: `${fmtBytes(size)} · bytes ${fmtInt(p.start)}–${fmtInt(Math.max(p.end - 1, p.start))}` }));
+      el("strong", { text: p.label }), el("span", { text: byteSpan(p) }));
     const centre = (at + size / 2) / total;
     tip.classList.add(centre < 0.3 ? "left" : centre > 0.7 ? "right" : "mid");
     seg.append(tip);
