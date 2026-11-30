@@ -165,7 +165,7 @@
           <div class="empty-doc" id="empty-doc">
             <p>Create the sample contract or upload a PDF to begin.</p>
           </div>
-          <article id="page-text" class="page-text" hidden></article>
+          <article id="page-text" class="page-text" tabindex="0" aria-label="Page text" hidden></article>
           <iframe id="pdf" title="Document preview" hidden></iframe>
         </div>
         <div class="seal" id="seal" role="status" aria-live="assertive" hidden>
@@ -177,7 +177,10 @@
     </section>
 
     <aside class="report" id="report" aria-label="Signature report">
-      <h2>Signature report</h2>
+      <div class="report-head">
+        <h2>Signature report</h2>
+        <button type="button" class="quiet report-close" id="report-close">Close report</button>
+      </div>
       <div id="report-empty" class="report-empty">
         <p>Results of each step appear here: sizes, timings and fingerprints.</p>
       </div>
@@ -214,14 +217,14 @@
       <table id="compare-table" hidden>
         <thead>
           <tr>
-            <th scope="col" data-sort="algorithm">Algorithm</th>
-            <th scope="col" data-sort="nist_level" class="num">NIST level</th>
-            <th scope="col" data-sort="sig_bytes" class="bar-col">Signature size</th>
-            <th scope="col" data-sort="pk_bytes" class="num">Public key</th>
-            <th scope="col" data-sort="bloat_pct" class="num">File growth</th>
-            <th scope="col" data-sort="keygen_ms" class="num">Key gen</th>
-            <th scope="col" data-sort="sign_ms" class="num">Sign</th>
-            <th scope="col" data-sort="verify_ms" class="num">Verify</th>
+            <th scope="col" data-sort="algorithm"><button type="button" class="sort">Algorithm</button></th>
+            <th scope="col" data-sort="nist_level" class="num"><button type="button" class="sort">NIST level</button></th>
+            <th scope="col" data-sort="sig_bytes" class="bar-col"><button type="button" class="sort">Signature size</button></th>
+            <th scope="col" data-sort="pk_bytes" class="num"><button type="button" class="sort">Public key</button></th>
+            <th scope="col" data-sort="bloat_pct" class="num"><button type="button" class="sort">File growth</button></th>
+            <th scope="col" data-sort="keygen_ms" class="num"><button type="button" class="sort">Key gen</button></th>
+            <th scope="col" data-sort="sign_ms" class="num"><button type="button" class="sort">Sign</button></th>
+            <th scope="col" data-sort="verify_ms" class="num"><button type="button" class="sort">Verify</button></th>
           </tr>
         </thead>
         <tbody></tbody>

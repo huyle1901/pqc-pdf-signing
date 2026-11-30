@@ -249,8 +249,15 @@ function initKeys() {
   });
   overlay().addEventListener("keydown", trapTab);
   $("#report-toggle").addEventListener("click", () => {
-    $(".report").classList.toggle("open");
+    const open = $(".report").classList.toggle("open");
     syncReportToggle();
+    if (open) $("#report-close").focus({ preventScroll: true });
+  });
+  // The open drawer covers the toggle, so it carries its own close button.
+  $("#report-close").addEventListener("click", () => {
+    $(".report").classList.remove("open");
+    syncReportToggle();
+    $("#report-toggle").focus({ preventScroll: true });
   });
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement && fullscreenByStage && stageOn()) {

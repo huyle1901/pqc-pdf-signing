@@ -295,7 +295,8 @@ select {
 .doc-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--rule); }
 .doc-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .doc-tools { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.45rem; }
-.report-toggle { display: none; min-height: 2rem; padding: 0.2rem 0.75rem; font-size: var(--fs-sm); }
+/* button.* outranks the stage-only rule below, so the hide rule needs the element too */
+button.report-toggle, button.report-close { display: none; min-height: 2rem; padding: 0.2rem 0.75rem; font-size: var(--fs-sm); }
 .doc-mode { display: inline-flex; border: 1.5px solid var(--rule-strong); border-radius: 6px; overflow: hidden; }
 .doc-mode button { border: none; background: var(--paper); padding: 0.3rem 0.75rem; font-weight: 600; font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }
 .doc-mode button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
@@ -311,6 +312,7 @@ select {
   white-space: pre-wrap;
   max-width: 64rem;
 }
+.page-text:focus-visible { outline-offset: -3px; }
 .page-text .page + .page { margin-top: 2.5rem; padding-top: 2.5rem; border-top: 1px dashed var(--rule); }
 .page-text .page:first-child::first-line { font-weight: 700; font-size: 1.3em; }
 .page-text mark.changed {
@@ -396,6 +398,7 @@ select {
 /* ------------------------------------------------------------------ report */
 
 .report h2 { font-size: var(--fs-md); font-weight: 750; }
+.report-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .report-empty { color: var(--muted); font-size: var(--fs-sm); margin-top: 0.5rem; }
 .report-block { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
 .report-block h3 { font-size: var(--fs-sm); font-weight: 700; color: var(--muted); }
@@ -456,6 +459,7 @@ select {
 table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 th, td { padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--rule); text-align: left; white-space: nowrap; }
 th { font-weight: 700; color: var(--muted); cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--paper); }
+th .sort { padding: 0; border: 0; background: none; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; text-align: inherit; }
 th[aria-sort="ascending"]::after { content: " ▲"; font-size: 0.7em; }
 th[aria-sort="descending"]::after { content: " ▼"; font-size: 0.7em; }
 th.num, td.num { text-align: right; }
@@ -914,7 +918,7 @@ body.stage .masthead { padding: 0.6rem 2rem; }
 body.stage .views button { font-size: 1rem; }
 @media (max-width: 1500px) { body.stage .brand h1 { display: none; } }
 body.stage .brand-mark { width: 2.2rem; height: 2.2rem; }
-body.stage .report-toggle { display: inline-flex; }
+body.stage button.report-toggle, body.stage button.report-close { display: inline-flex; }
 body.stage .bench { display: block; width: min(100%, 64rem); margin: 0 auto; min-height: 0; }
 body.stage .steps { border: none; padding: 1rem 2rem 0; }
 body.stage .step { padding-bottom: 0; margin-bottom: 0; border: none; }
