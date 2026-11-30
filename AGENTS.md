@@ -136,12 +136,14 @@ oqs_loader.py: the only way any module obtains liboqs
 - **Results dashboard (S10):** `results_view.py` reads `results/<run-id>/` (`PQC_RESULTS_DIR`
   overrides the dir) and serves `GET /api/results[/runs]`; `REQUIRED_FILES` is the one completeness
   rule (default: newest complete real run, else newest real run with empty states for its missing
-  files, else the sample; the sample is flagged and is the default only when no real run exists); `UnknownRun` → 404, `RunDataError` → 422. Only medians, counts, the
+  files, else the sample; the sample is flagged and is the default only when no real run exists;
+  `incomplete_reasons` says why a run is incomplete, and sample data is exempt from
+  `completed: true`); `UnknownRun` → 404, `RunDataError` → 422. Only medians, counts, the
   hash share and the geometric rejection model are computed there; the front end only formats.
   Static: `charts.js` (the single SVG chart helper, each chart has a table), `results.js`,
   `standards.json` (ETSI/RFC/CNSA facts with sources; `not stated` = sources silent, `derived`
-  = inferred). Palette: `algorithms.FAMILY_COLORS` only (served by `/api/algorithms`); the NIST category comes
-  from the registry, not from `standards.json`. Key `B` is in `keys.js`; mirror it in the
+  = inferred). Palette: `algorithms.FAMILY_COLORS` only (served by `/api/algorithms`); the NIST
+  category comes from the registry, not from `standards.json`. Key `B` is in `keys.js`; mirror it in the
   README list. Tests: `test_results_view.py` + `_results_fixtures.py`, `test_static_content.py`,
   `e2e/test_results.py`, `e2e/test_a11y.py`.
 

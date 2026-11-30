@@ -120,8 +120,8 @@ layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab
   whose CSV rows carry `csv_schema.SAMPLE_RUN_ID` (the committed `results/sample/`, or a copy of
   it, whatever its name) is flagged `sample`, may lack `env.json`, and sorts last. A run is `complete`
   when none of `REQUIRED_FILES` is missing and its `env.json` says `completed: true` (a run that
-  was interrupted is incomplete; the env-less sample is exempt); `missing_files` is reported in the list and the
-  payload. The default run is the newest complete real run, else the newest real run
+  was interrupted is incomplete; sample data is exempt); `missing_files` and `incomplete_reasons` (one list
+  of causes, used by the picker and the header) are reported in the list and the payload. The default run is the newest complete real run, else the newest real run
   (incomplete), else the sample; an incomplete run loads with empty sections for the CSVs it
   lacks. The results directory is `PQC_RESULTS_DIR` or `results/` of the checkout.
 - **Payload.** `run` (id, date, profile, `sample`, machine fields from `env.json` of the expected types,

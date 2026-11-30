@@ -24,6 +24,7 @@ const ETSI_CLASSES = { recommended: "ok", legacy: "warn", excluded: "bad", "not 
 const results = {
   wired: false, // controls and listeners are set up once
   loading: false, // the first load (algorithms, runs, default run) is under way
+  standardsLoading: false,
   ready: false, // that load succeeded; until then every visit of the view retries it
   token: 0, // number of the latest run request (latest request wins)
   runs: [],
@@ -88,7 +89,7 @@ function runOptionLabel(r) {
     if (r.created) parts.push(fmtUtc(r.created));
     if (r.profile) parts.push(`${r.profile} profile`);
   }
-  if (!r.complete) parts.push(`incomplete: no ${r.missing_files.join(", ")}`);
+  if (!r.complete) parts.push(`incomplete: ${r.incomplete_reasons.join("; ")}`);
   return parts.join(" · ");
 }
 
@@ -138,13 +139,13 @@ function wireResults() {
       filterStandards();
     });
   }
-  loadStandards();
 }
 
 // First visit (and every later visit until it has succeeded): the algorithm list with the
 // palette, then the runs, then the default run, which the server picks (newest complete real
 // run, else the newest real run, else the sample).
 async function resultsShown() {
+  if (!results.standards && !results.standardsLoading) loadStandards(); // retried on every visit
   if (results.loading || results.ready) return;
   if (!results.wired) {
     results.wired = true;
@@ -225,11 +226,15 @@ async function loadRun(runId) {
 }
 
 async function loadStandards() {
+  results.standardsLoading = true;
+  $("#standards-error").textContent = "";
   try {
     results.standards = await api("GET", "/static/standards.json");
     renderStandards();
   } catch (err) {
     $("#standards-error").textContent = `Could not load the standards table: ${err.message}`;
+  } finally {
+    results.standardsLoading = false;
   }
 }
 
@@ -262,9 +267,10 @@ function renderRunHeader() {
   if (p.missing_algorithms.length) {
     lines.push(el("p", {}, el("strong", { text: "Not in this run: " }), p.missing_algorithms.join(", ")));
   }
-  if (p.missing_files.length) {
-    lines.push(el("p", {}, el("strong", { text: "Missing files: " }),
-      `${p.missing_files.join(", ")}. The charts that need them show no data.`));
+  if (p.incomplete_reasons.length) {
+    const why = p.incomplete_reasons.join("; ");
+    lines.push(el("p", {}, el("strong", { text: "Incomplete run: " }),
+      p.missing_files.length ? `${why}. The charts that need the missing files show no data.` : `${why}.`));
   }
   missing.replaceChildren(...lines);
   missing.hidden = lines.length === 0;
@@ -299,6 +305,7 @@ function renderSizeSpeed() {
     const t = pt[op] || {};
     return {
       label: pt.algorithm,
+      key: pt.algorithm,
       text: pt.algorithm,
       data: { label: pt.algorithm, x: pt.sig_bytes, y: t.median_ms },
       readout: `${pt.algorithm} (${RESULT_FAMILIES[pt.family] || pt.family}): signature ${fmtMeanSig(pt)}; ` +
@@ -309,6 +316,7 @@ function renderSizeSpeed() {
   });
   Charts.render(chartHost("size-speed"), {
     id: "size-speed",
+    scope: p ? p.run.run_id : null,
     title: "Signature size against time",
     summary: `One point per algorithm: further right is a larger signature, higher is a slower ${noun}. ` +
       "Both axes are logarithmic; each time is the median of n runs (exp1_summary.csv).",
@@ -346,6 +354,7 @@ function renderBloat() {
   const original = shown.length ? shown[0].original_bytes : null;
   const marks = shown.map((b) => ({
     label: b.algorithm,
+    key: `${b.algorithm}|${b.encoding}`,
     data: { label: b.algorithm, encoding: b.encoding, added: b.added_bytes },
     noteLabel: `${b.algorithm} (${b.encoding})`,
     valueText: plusBytes(b.added_bytes),
@@ -356,6 +365,7 @@ function renderBloat() {
   }));
   Charts.render(chartHost("bloat"), {
     id: "bloat",
+    scope: p ? p.run.run_id : null,
     title: "PDF growth after signing",
     summary: `Bytes the signature update adds to ${results.bloatFile || "the input file"}` +
       `${original == null ? "" : ` (${fmtBytes(original)} before signing)`}, with the signature stored as Base64 text or as a binary stream (exp3_pdf_bloat.csv).`,
@@ -397,6 +407,7 @@ function renderRejections() {
       aspect: 0.62, minRows: 12, maxRows: 20,
       marks: s.rows.map((r) => ({
         label: alg,
+        key: `${alg}|${r.k}`,
         data: { label: alg, k: r.k, count: r.count, model: r.model_expected_count },
         readout: `${alg}, k = ${r.k}: ${fmtInt(r.count)} of ${fmtInt(s.samples)} signatures measured; the model expects ${fmtNum(r.model_expected_count, 1)}.`,
         row: [alg, r.k, fmtInt(r.count), fmtNum(r.model_expected_count, 1)],
@@ -407,6 +418,7 @@ function renderRejections() {
   }));
   Charts.render(chartHost("rejections"), {
     id: "rejections",
+    scope: p ? p.run.run_id : null,
     title: "ML-DSA signing attempts",
     summary: "How many attempts the ML-DSA signing loop needed per signature (FIPS 204, Algorithm 7). " +
       "Bars are measured counts; the line is a model, not a measurement (exp1_mldsa_rejections.csv).",
@@ -464,6 +476,7 @@ function renderFilesize() {
               : "no separate application hashing (the library hashes the document inside the call)";
           return {
             label: name,
+            key: `${label}|${name}`,
             data: { label: name, file: label, total, share, read: f.t_read_ms },
             valueText: fmtMs(total),
             readout: `${name}, ${label} file: median total ${fmtMs(total)}; ${split}. ` +
@@ -478,6 +491,7 @@ function renderFilesize() {
   });
   Charts.render(chartHost("filesize"), {
     id: "filesize",
+    scope: p ? p.run.run_id : null,
     title: "Document size and signing time",
     summary: `Median total ${noun} time for ${sizesText(files.map(([label]) => label))} (exp2_filesize_impact.csv). Each bar is ` +
       `the median total, split by the median share of application hashing in each ${noun}. Each panel has its own time axis.`,

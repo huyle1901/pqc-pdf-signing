@@ -535,3 +535,47 @@ def test_filesize_text_names_the_sizes_in_the_run_and_the_hashing_share(
     assert "Median application-hashing share" in page.inner_text("#chart-filesize .chart-table")
     assert errors == [] and foreign == []
     page.close()
+
+
+def test_not_completed_run_says_why_in_picker_and_header(results_server, browser, tmp_path):
+    d = make_run(tmp_path, "unfinished")
+    env = json.loads((d / "env.json").read_text())
+    env["completed"] = False
+    (d / "env.json").write_text(json.dumps(env))
+    page, errors, foreign = _open(browser, results_server(tmp_path))
+    reason = "run not completed (env.json completed is not true)"
+    assert reason in page.locator("#results-run option").first.inner_text()
+    assert reason in page.inner_text("#run-missing")
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_readout_follows_its_mark_when_marks_before_it_drop_out(results_server, browser, tmp_path):
+    make_run(tmp_path, "run")
+    rows = _summary("run", {"RSA-2048": "classical", "ML-DSA-44": "ml-dsa"})
+    for r in rows:
+        if r["algorithm"] == "RSA-2048" and r["operation"] == "verify":
+            r["median_ms"] = None  # RSA-2048 cannot be drawn in the verify view
+    write_csv(tmp_path / "run" / "exp1_summary.csv", rows)
+    page, errors, foreign = _open(browser, results_server(tmp_path))
+    page.locator("#chart-size-speed .mark[data-label='ML-DSA-44']").focus()
+    page.locator("#chart-size-speed [data-op=verify]").click()
+    text = _readout(page, "size-speed")
+    assert text.startswith("ML-DSA-44") and "median verification" in text
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_standards_failure_is_retried_on_the_next_visit(results_server, browser, tmp_path):
+    make_run(tmp_path, "run")
+    page = browser.new_page()
+    page.route("**/standards.json", lambda route: route.abort())
+    page.goto(results_server(tmp_path) + "#results")
+    page.wait_for_function("document.querySelector('#standards-error').textContent !== ''")
+    page.unroute("**/standards.json")
+    page.evaluate("location.hash = '#whynow'")
+    page.wait_for_function("document.querySelector('#view-results').hidden")
+    page.evaluate("location.hash = '#results'")
+    page.wait_for_function("document.querySelectorAll('#standards-table tbody tr').length > 0")
+    assert page.inner_text("#standards-error") == ""
+    page.close()

@@ -9,7 +9,8 @@ name. Empty CSV cells become ``None`` so the payload is always valid JSON.
 
 Completeness rule (one place: ``REQUIRED_FILES``): a run is complete when none of those files is
 missing. ``env.json`` is not required for the committed sample, which has none. Missing files are
-reported as ``missing_files`` in the run list and in the payload; an incomplete run loads with
+reported as ``missing_files`` and, with the unfinished-run cause, as ``incomplete_reasons`` in
+the run list and in the payload; an incomplete run loads with
 empty sections for the CSVs it lacks. Default run: the newest complete real run, else the newest
 real run (incomplete), else the sample.
 
@@ -100,16 +101,20 @@ def _entry(run_dir: Path) -> dict | None:
     profile = env.get("profile")
     name = profile.get("name") if isinstance(profile, dict) else None
     created = env.get("timestamp_utc")
-    # a run still being written (or interrupted) has no ``completed: true``; the sample has no env
-    finished = raw is None or raw.get("completed") is True
+    # a run still being written (or interrupted) has no ``completed: true``; sample data is exempt
+    finished = sample or env.get("completed") is True
+    reasons = [f"{n} missing" for n in missing]
+    if not finished:
+        reasons.append("run not completed (env.json completed is not true)")
     return {
         "run_id": run_dir.name,
         "created": created if isinstance(created, str) else None,
         "profile": name if isinstance(name, str) else None,
-        "complete": not missing and finished,
+        "complete": not reasons,
         "completed": finished,
         "sample": sample,
         "missing_files": missing,
+        "incomplete_reasons": reasons,  # the one place that says why a run is incomplete
     }
 
 
@@ -346,5 +351,6 @@ def load_run(results_dir: Path, run_id: str | None) -> dict:
         ),
         "bloat": _section("exp3_pdf_bloat.csv", _read(run_dir, "exp3_pdf_bloat.csv"), _bloat),
         "missing_files": entry["missing_files"],
+        "incomplete_reasons": entry["incomplete_reasons"],
         "missing_algorithms": [a.name for a in core_algorithms() if a.name not in present],
     }

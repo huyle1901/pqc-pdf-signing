@@ -350,7 +350,7 @@ const Charts = (() => {
     const id = `chart-${def.id}`;
     const fig = el("figure", { class: "chart", id, "aria-labelledby": `${id}-title` });
     const st = {
-      id: def.id, host, fig, marks: [], rows: [], nodes: [], active: 0, shown: null, tableOpen: false, width: 0,
+      id: def.id, host, fig, marks: [], rows: [], nodes: [], active: 0, shown: null, shownKey: null, scope: undefined, tableOpen: false, width: 0,
       head: el("div", { class: "chart-head" }),
       title: el("h3", { id: `${id}-title` }),
       sample: el("p", { class: "chart-sample", text: SAMPLE_TEXT }),
@@ -409,6 +409,7 @@ const Charts = (() => {
   // aria-label, so nothing is announced twice. It keeps showing the last mark through redraws.
   function showReadout(st, i) {
     st.shown = i;
+    st.shownKey = st.marks[i].key ?? st.marks[i].label;
     st.nodes.forEach((n, j) => n.classList.toggle("active", j === i));
     st.readout.textContent = st.marks[i].readout;
   }
@@ -496,9 +497,14 @@ const Charts = (() => {
     st.empty.hidden = !empty;
     st.plot.hidden = Boolean(empty);
     st.readout.hidden = Boolean(empty);
-    if (st.shown !== null && st.shown < st.marks.length) st.readout.textContent = st.marks[st.shown].readout;
+    // the readout follows its mark (by key), not its position; a different run resets it
+    if (st.scope !== def.scope) st.shownKey = null;
+    st.scope = def.scope;
+    st.shown = st.shownKey === null ? -1 : st.marks.findIndex((m) => (m.key ?? m.label) === st.shownKey);
+    if (st.shown >= 0) st.readout.textContent = st.marks[st.shown].readout;
     else {
       st.shown = null;
+      st.shownKey = null;
       st.readout.textContent = READOUT_HINT;
     }
 

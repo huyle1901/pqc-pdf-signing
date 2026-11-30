@@ -171,7 +171,7 @@ def test_committed_sample_shapes():
     sample = next(r for r in runs if r["run_id"] == "sample")
     assert sample == {
         "run_id": "sample", "created": None, "profile": None, "complete": True, "completed": True,
-        "sample": True, "missing_files": [],
+        "sample": True, "missing_files": [], "incomplete_reasons": [],
     }  # fmt: skip
     data = results_view.load_run(SAMPLE.parent, "sample")
     assert math.isfinite(data["size_speed"][0]["sign"]["median_ms"])
@@ -394,3 +394,30 @@ def test_absurd_attempt_counts_are_a_data_error(tmp_path):
         results_view.load_run(tmp_path, "r")
     write_csv(d / "exp1_mldsa_rejections.csv", _rejections("r", [1, results_view.MAX_ATTEMPTS]))
     assert len(results_view.load_run(tmp_path, "r")["rejections"]["ML-DSA-44"]["rows"]) == 1000
+
+
+def test_incomplete_reasons_are_produced_once_for_every_cause(tmp_path):
+    d = make_run(tmp_path, "r", skip=("exp1_mldsa_rejections.csv",))
+    env = json.loads((d / "env.json").read_text())
+    env["completed"] = False
+    _write_env(d, env)
+    make_run(tmp_path, "ok")
+    runs = {r["run_id"]: r for r in results_view.list_runs(tmp_path)}
+    assert runs["ok"]["incomplete_reasons"] == []
+    assert runs["r"]["incomplete_reasons"] == [
+        "exp1_mldsa_rejections.csv missing",
+        "run not completed (env.json completed is not true)",
+    ]
+    assert runs["r"]["complete"] is False
+    assert (
+        results_view.load_run(tmp_path, "r")["incomplete_reasons"]
+        == runs["r"]["incomplete_reasons"]
+    )
+
+
+def test_sample_data_is_exempt_from_the_completed_requirement(tmp_path):
+    copy = tmp_path / "copy"
+    shutil.copytree(SAMPLE, copy, ignore=shutil.ignore_patterns("figures"))
+    _write_env(copy, {"timestamp_utc": "2026-12-01T00:00:00Z"})  # no completed flag
+    (run,) = results_view.list_runs(tmp_path)
+    assert run["sample"] is True and run["complete"] is True and run["incomplete_reasons"] == []
