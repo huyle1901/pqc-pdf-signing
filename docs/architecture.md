@@ -18,6 +18,7 @@ flowchart LR
         ENV["envinfo.py<br/>env.json"]
         CLI["cli.py<br/>pqc-pdf"]
         WEB["web/<br/>FastAPI + vanilla JS demo"]
+        TR["mldsa_trace · slhdsa_trace · pdf_anatomy<br/>inspection only"]
     end
     OQS["liboqs 0.16.0 (C)<br/>ML-DSA · SLH-DSA"]
     CRY["cryptography / OpenSSL<br/>RSA-PSS · ECDSA"]
@@ -38,6 +39,7 @@ flowchart LR
     BR --> CLI
     PG --> CLI
     PS --> WEB
+    TR --> WEB
 ```
 
 | Module | Responsibility |
@@ -48,7 +50,48 @@ flowchart LR
 | `benchmark_runner.py` | The three experiments; writes the seven CSVs and `env.json`. |
 | `plot_generator.py` | Slide-ready figures (PNG 300 dpi + SVG) from a results directory. |
 | `oqs_loader.py` | Pins liboqs to the repository's own source build (blocks liboqs-python's auto-install). |
-| `web/` | Offline demo UI (`pqc-pdf ui`). |
+| `mldsa_trace.py` | Inspection only. Replays FIPS 204 Alg. 7 (the signing loop) with `dilithium-py`: per attempt the four rejection gates with their actual values and bounds, the attempt count, and the c̃ / z / h split of the signature. `params()` exposes the parameter set. |
+| `slhdsa_trace.py` | Inspection only. Pure-Python FIPS 205 verification (Alg. 20) that decodes a liboqs signature into R / FORS / hypertree layers and recomputes `idx_tree` / `idx_leaf`. With a known-good `reference` signature it localises a fault to one layer or to FORS. |
+| `pdf_anatomy.py` | Splits a PDF into labelled byte segments (original bytes, canonical update, signature, appended or garbled data). |
+| `web/` | Offline demo UI (`pqc-pdf ui`), including the *Inside the algorithm* view and a request-body size limit (`web/limits.py`). |
+
+### Inspection modules (Inside the algorithm)
+
+The three inspection modules exist to show what the bytes mean; they never produce data for the
+CSVs. All timings, sizes and benchmark numbers still come from liboqs. The ML-DSA trace uses
+`dilithium-py` for the signing loop (liboqs does not expose its internals), and the web view
+labels it as the reference implementation. Nothing in the SLH-DSA view is invented: the
+pure-Python verifier is checked against genuine liboqs signatures (it accepts every registry
+parameter set and rejects any one-byte change), so the `idx_tree` / `idx_leaf` path it draws is
+the path the real signature takes. Classical key and signature sizes come from `cryptography`
+(RSA is measured from a probe key; ECDSA uses the DER upper bound). ECDSA, hybrid and composite
+signature sizes are reported as deterministic upper bounds (`sig_is_upper_bound`, shown as "≤").
+
+Two attack scenes use these modules in the web demo:
+
+- **Shadow incremental update.** `shadow_update_bytes` appends a well-formed revision that makes
+  the page show another amount. The signed bytes are untouched, yet `verify` rebuilds the
+  canonical update, finds `file[L:]` different, and reports `MODIFIED_AFTER_SIGNING`. The byte
+  map marks the appended bytes. (For the edited copy of the story, the byte map marks the
+  tamper offset instead.)
+- **Signing fault.** Simulated fault: `FaultySigner` flips one bit of the finished signature
+  (in a hypertree layer) before the signer's self-check, while an SLH-DSA key signs.
+  `sign_bytes` verifies its own signature before returning, raises `SelfCheckError`, and no PDF
+  is written. This is the countermeasure motivated by fault attacks on SLH-DSA signing
+  (SLasH-DSA, 2025): a faulty signature can leak forgeable material.
+
+The Inside view (`static/lab.js`, shared helpers in `static/common.js`) has three tabs: ML-DSA lab
+(gate lights per attempt), SLH-DSA lab (hypertree path, optional one-byte flip localised to a
+layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab/slhdsa`,
+`GET /api/anatomy/{role}`, `POST /api/shadow`, `POST /api/fault`. Invalid requests return status
+400 with `{"error": ...}`.
+
+### Request-body limit
+
+`web/limits.py` is a pure ASGI middleware applied to every `POST /api/*` route: a declared
+`Content-Length` over the limit is refused with 413 before the body is read, and streamed bodies
+are counted as they arrive and refused once past the limit. Uploads get the file limit, other
+calls 64 KiB. Nothing is buffered.
 
 ### Validation boundary
 

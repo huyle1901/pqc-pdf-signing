@@ -28,7 +28,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from pqc_sign.algorithms import AlgorithmSpec, get_algorithm
-from pqc_sign.backends.base import pack_parts, unpack_parts
+from pqc_sign.backends.base import pack_parts, packed_length, unpack_parts
 from pqc_sign.backends.classical import ClassicalBackend
 from pqc_sign.backends.oqs import OqsBackend
 
@@ -122,4 +122,6 @@ class CompositeBackend:
         self._ec.close()
 
     def nominal_sizes(self) -> tuple[int, int, int] | None:
-        return None
+        ml_pk, ml_sk, ml_sig = self._ml.nominal_sizes()
+        _, ec_sk, ec_sig = self._ec.nominal_sizes()
+        return ml_pk + _POINT_LEN, packed_length(ml_sk, ec_sk), ml_sig + ec_sig

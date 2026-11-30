@@ -86,6 +86,11 @@ def test_compare(client):
     assert len(rows) == 16 and all(r["status"] == "VALID" for r in rows)
 
 
+def test_algorithms_endpoint_reports_ecdsa_upper_bound(client):
+    rows = {r["name"]: r for r in client.get("/api/algorithms").json()["algorithms"]}
+    assert rows["ECDSA-P256"]["sig_bytes"] == 72 and rows["ECDSA-P384"]["sig_bytes"] == 104
+
+
 def test_algorithms_endpoint_17_rows(client):
     rows = client.get("/api/algorithms").json()["algorithms"]
     assert len(rows) == 17
@@ -97,7 +102,12 @@ def test_algorithms_endpoint_17_rows(client):
         "core": True,
         "pk_bytes": 1952,
         "sig_bytes": 3309,
+        "sig_is_upper_bound": False,
+        "hypertree_layers": None,
     }
+    layers = {r["name"]: r["hypertree_layers"] for r in rows if r["hypertree_layers"]}
+    assert layers["SLH-DSA-SHA2-128f"] == 22 and layers["SLH-DSA-SHA2-256s"] == 8
+    assert "HashSLH-DSA-SHA2-128f" not in layers
 
 
 def test_index_and_assets_have_no_external_urls(client):
@@ -185,3 +195,165 @@ def test_pypdf_errors_become_400_json(client, monkeypatch):
     r = client.post("/api/sign", json={})
     assert r.status_code == 400
     assert r.json() == {"error": "this PDF cannot be processed (EOF marker not found)"}
+
+
+def test_lab_mldsa_api(client):
+    r = client.post("/api/lab/mldsa", json={"algorithm": "ML-DSA-44", "message": "Xin chào ✓"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["message_bytes"] == len("Xin chào ✓".encode()) and body["liboqs_verified"]
+    assert body["attempts"] and body["layout"][0]["part"] == "c_tilde"
+
+
+def test_lab_mldsa_api_errors(client):
+    bad = {"algorithm": "DSA-512", "message": "x"}
+    assert client.post("/api/lab/mldsa", json=bad).status_code == 400
+    big = {"algorithm": "ML-DSA-44", "message": "a" * 1025}
+    r = client.post("/api/lab/mldsa", json=big)
+    assert r.status_code == 400 and "1024" in r.json()["error"]
+    assert client.post("/api/lab/mldsa", json={"algorithm": "ML-DSA-44"}).status_code == 400
+    r = client.post("/api/lab/mldsa", json=big, headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403
+
+
+def test_lab_slhdsa_api(client):
+    r = client.post(
+        "/api/lab/slhdsa",
+        json={"algorithm": "SLH-DSA-SHA2-128f", "message": "hi", "flip": "layer:3"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert isinstance(body["idx_tree"], str) and body["flip"]["target"] == "layer:3"
+    assert body["valid"] is False
+    r = client.post("/api/lab/slhdsa", json={"algorithm": "SLH-DSA-SHA2-128f", "message": "hi"})
+    assert r.json()["flip"] is None
+
+
+def test_lab_slhdsa_api_errors(client):
+    ok = {"algorithm": "SLH-DSA-SHA2-128f", "message": "hi"}
+    assert client.post("/api/lab/slhdsa", json={**ok, "flip": "layer:99"}).status_code == 400
+    assert client.post("/api/lab/slhdsa", json={**ok, "flip": "nope"}).status_code == 400
+    assert client.post("/api/lab/slhdsa", json={**ok, "algorithm": "ML-DSA-44"}).status_code == 400
+
+
+def test_anatomy_api(client):
+    assert client.get("/api/anatomy/original").status_code == 404
+    assert client.get("/api/anatomy/..%2Fx").status_code == 404
+    client.post("/api/contract")
+    r = client.get("/api/anatomy/original")
+    assert r.status_code == 200 and r.json()["segments"]
+
+
+def test_anatomy_marks_over_http(client):
+    client.post("/api/contract")
+    client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    client.post("/api/sign", json={})
+    offset = client.post("/api/tamper").json()["offset"]
+    assert client.get("/api/anatomy/signed").json()["marks"] == []
+    assert [m["offset"] for m in client.get("/api/anatomy/tampered").json()["marks"]] == [offset]
+
+
+def test_shadow_flow_over_http(client):
+    assert client.post("/api/shadow").status_code == 409
+    client.post("/api/contract")
+    client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    r = client.post("/api/shadow")
+    assert r.status_code == 409 and "Sign the contract as Alice" in r.json()["error"]
+    client.post("/api/sign", json={})
+    assert client.post("/api/shadow").json()["added_bytes"] > 0
+    v = client.post("/api/verify", json={"document": "shadowed"}).json()
+    assert v["status"] == "MODIFIED_AFTER_SIGNING"
+    assert client.get("/files/shadowed.pdf").status_code == 200
+    assert client.get("/api/text/shadowed").status_code == 200
+    kinds = {s["kind"] for s in client.get("/api/anatomy/shadowed").json()["segments"]}
+    assert "appended" in kinds
+
+
+def test_fault_over_http(client):
+    client.post("/api/contract")
+    client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    client.post("/api/sign", json={})
+    before = client.get("/api/state").json()["documents"]
+    r = client.post("/api/fault")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["caught"] is True and body["written"] is False
+    assert client.get("/api/state").json()["documents"] == before
+
+
+def test_json_routes_reject_oversized_bodies_413(client):
+    huge = {"algorithm": "ML-DSA-44", "message": "a" * (64 * 1024 + 1)}
+    for path in ("/api/lab/mldsa", "/api/lab/slhdsa", "/api/keygen", "/api/verify"):
+        r = client.post(path, json=huge)
+        assert r.status_code == 413 and "64 KiB" in r.json()["error"], path
+    r = client.post(
+        "/api/lab/mldsa",
+        content=b"{}",
+        headers={"Content-Length": str(10**9), "Content-Type": "application/json"},
+    )
+    assert r.status_code == 413
+
+
+def test_undeclared_chunked_bodies_are_counted_and_replayed(client):
+    def chunks(total):
+        for _ in range(total // 1024):
+            yield b" " * 1024
+
+    r = client.post(
+        "/api/lab/mldsa", content=chunks(80 * 1024), headers={"Content-Type": "application/json"}
+    )
+    assert r.status_code == 413
+
+    def small():
+        yield b'{"algorithm": "ML-DSA-44",'
+        yield b' "message": "hi"}'
+
+    r = client.post("/api/lab/mldsa", content=small(), headers={"Content-Type": "application/json"})
+    assert r.status_code == 200 and r.json()["message_bytes"] == 2
+
+
+def test_state_reports_shadow_scene(client):
+    assert client.get("/api/state").json()["scenes"] == {"shadow": False}
+
+
+def test_chunked_oversize_upload_refused_413(client, monkeypatch):
+    import pqc_sign.web.session as mod
+
+    monkeypatch.setattr(mod, "MAX_UPLOAD_BYTES", 1000)
+
+    def body():
+        for _ in range(100):
+            yield b"x" * 1024
+
+    r = client.post(
+        "/api/upload", content=body(), headers={"Content-Type": "multipart/form-data; boundary=x"}
+    )
+    assert r.status_code == 413 and "too large" in r.json()["error"]
+
+
+def test_normal_upload_still_works_after_limit_change(client, tmp_path):
+    pdf = make_synthetic_pdf(tmp_path / "n.pdf", 200_000).read_bytes()
+    r = client.post("/api/upload", files={"file": ("n.pdf", pdf, "application/pdf")})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "field"),
+    [
+        ("/api/keygen", {}, "algorithm"),
+        ("/api/keygen", {"algorithm": 5}, "algorithm"),
+        ("/api/verify", {"document": None}, "document"),
+        ("/api/lab/slhdsa", {"algorithm": "SLH-DSA-SHA2-128f"}, "message"),
+    ],
+)
+def test_invalid_body_uses_the_error_shape(client, path, body, field):
+    r = client.post(path, json=body)
+    assert r.status_code == 400
+    assert list(r.json()) == ["error"] and r.json()["error"].startswith(f"{field}: ")
+
+
+def test_malformed_json_uses_the_error_shape(client):
+    r = client.post(
+        "/api/keygen", content=b"{not json", headers={"content-type": "application/json"}
+    )
+    assert r.status_code == 400 and list(r.json()) == ["error"]

@@ -18,6 +18,11 @@ def pack_parts(*parts: bytes) -> bytes:
     return b"".join(struct.pack(">I", len(p)) + p for p in parts)
 
 
+def packed_length(*part_lengths: int) -> int:
+    """Length of ``pack_parts`` over parts of the given lengths."""
+    return sum(4 + n for n in part_lengths)
+
+
 def unpack_parts(data: bytes, count: int) -> tuple[bytes, ...]:
     """Inverse of :func:`pack_parts`; raises ``ValueError`` on any malformation."""
     parts, offset = [], 0

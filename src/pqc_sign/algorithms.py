@@ -21,6 +21,8 @@ class AlgorithmSpec:
     nist_level: int | None
     digest_alg: DigestAlg
     core: bool = True
+    # True when the signature length varies (DER ECDSA part), so the registry size is an upper bound
+    signature_size_is_upper_bound: bool = False
 
     @property
     def kind(self) -> Literal["classical", "liboqs", "hybrid", "composite"]:
@@ -43,8 +45,22 @@ A = AlgorithmSpec
 ALGORITHMS: tuple[AlgorithmSpec, ...] = (
     A("RSA-2048", "classical", "rsa-2048-pss-sha256", None, "sha256"),
     A("RSA-3072", "classical", "rsa-3072-pss-sha256", None, "sha256"),
-    A("ECDSA-P256", "classical", "ecdsa-p256-sha256", None, "sha256"),
-    A("ECDSA-P384", "classical", "ecdsa-p384-sha384", None, "sha384"),
+    A(
+        "ECDSA-P256",
+        "classical",
+        "ecdsa-p256-sha256",
+        None,
+        "sha256",
+        signature_size_is_upper_bound=True,
+    ),
+    A(
+        "ECDSA-P384",
+        "classical",
+        "ecdsa-p384-sha384",
+        None,
+        "sha384",
+        signature_size_is_upper_bound=True,
+    ),
     A("ML-DSA-44", "ml-dsa", "ML-DSA-44", 2, "sha256"),
     A("ML-DSA-65", "ml-dsa", "ML-DSA-65", 3, "sha384"),
     A("ML-DSA-87", "ml-dsa", "ML-DSA-87", 5, "sha512"),
@@ -63,13 +79,21 @@ ALGORITHMS: tuple[AlgorithmSpec, ...] = (
         "sha256",
         core=False,
     ),
-    A("Hybrid-ECDSA-P256+ML-DSA-44", "hybrid", "ecdsa-p256-sha256+ML-DSA-44", 2, "sha256"),
+    A(
+        "Hybrid-ECDSA-P256+ML-DSA-44",
+        "hybrid",
+        "ecdsa-p256-sha256+ML-DSA-44",
+        2,
+        "sha256",
+        signature_size_is_upper_bound=True,
+    ),
     A(
         "Composite-ML-DSA-65-ECDSA-P256",
         "hybrid",
         "composite:ML-DSA-65+ecdsa-p256-sha256",
         3,
         "sha384",
+        signature_size_is_upper_bound=True,
     ),
 )
 del A

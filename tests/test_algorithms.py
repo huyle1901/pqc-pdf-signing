@@ -52,3 +52,15 @@ def test_cli_algorithms_lists_all(capsys):
     out = capsys.readouterr().out
     assert all(a.name in out for a in ALGORITHMS)
     assert "MISSING" not in out
+
+
+def test_signature_size_upper_bound_is_explicit():
+    from pqc_sign.algorithms import ALGORITHMS
+
+    flagged = {a.name for a in ALGORITHMS if a.signature_size_is_upper_bound}
+    assert flagged == {
+        "ECDSA-P256",
+        "ECDSA-P384",
+        "Hybrid-ECDSA-P256+ML-DSA-44",
+        "Composite-ML-DSA-65-ECDSA-P256",
+    }

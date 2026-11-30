@@ -14,12 +14,18 @@ from pathlib import Path
 from playwright.sync_api import Page, sync_playwright
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "ui-screenshots"
-VIEWPORTS = {"1440x900": (1440, 900), "1920x1080": (1920, 1080), "390x844": (390, 844)}
+VIEWPORTS = {"1280x720": (1280, 720), "1920x1080": (1920, 1080), "390x844": (390, 844)}
 
 
 def click(page: Page, text: str) -> None:
     page.get_by_role("button", name=text).click()
     page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
+
+
+def lab_idle(page: Page, panel: str) -> None:
+    page.wait_for_function(
+        f"document.getElementById('{panel}').getAttribute('aria-busy') === 'false'"
+    )
 
 
 def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
@@ -47,10 +53,49 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     seals.append(page.inner_text("#seal-label"))
     page.wait_for_timeout(500)
     page.screenshot(path=OUT / f"{tag}-3-untrusted.png", full_page=True)
+    click(page, "Shadow update as Mallory")
+    click(page, "Verify as Bob")
+    seals.append(page.inner_text("#seal-label"))
+    page.wait_for_timeout(500)
+    page.screenshot(path=OUT / f"{tag}-4-shadow.png", full_page=True)
+    click(page, "Inject a signing fault")
+    page.locator("#fault-result").scroll_into_view_if_needed()
+    page.screenshot(path=OUT / f"{tag}-5-fault.png", full_page=True)
     page.get_by_role("button", name="Compare algorithms").click()
     click(page, "Run comparison")
-    page.screenshot(path=OUT / f"{tag}-4-compare.png", full_page=True)
+    page.screenshot(path=OUT / f"{tag}-6-compare.png", full_page=True)
+    inside(page, tag)
     return seals
+
+
+def inside(page: Page, tag: str) -> None:
+    """The three tabs of the Inside view, with real runs (the hypertree after its animation)."""
+    page.get_by_role("button", name="Inside the algorithm").click()
+    page.select_option("#mldsa-alg", "ML-DSA-44")
+    page.get_by_role("button", name="Sign with the reference implementation").click()
+    lab_idle(page, "panel-mldsa")
+    page.wait_for_timeout(1500)
+    page.screenshot(path=OUT / f"{tag}-7-mldsa.png", full_page=True)
+
+    page.get_by_role("tab", name="SLH-DSA lab").click()
+    for name, alg, flip in (
+        ("8-slhdsa-128f", "SLH-DSA-SHA2-128f", ""),
+        ("9-slhdsa-flip", "SLH-DSA-SHA2-128f", "layer:5"),
+        ("10-slhdsa-128s", "SLH-DSA-SHA2-128s", ""),
+    ):
+        page.select_option("#slhdsa-alg", alg)
+        page.select_option("#slhdsa-flip", flip)
+        page.get_by_role("button", name="Sign with liboqs and trace").click()
+        lab_idle(page, "panel-slhdsa")
+        page.wait_for_timeout(2500)
+        page.screenshot(path=OUT / f"{tag}-{name}.png", full_page=True)
+
+    page.get_by_role("tab", name="PDF anatomy").click()
+    lab_idle(page, "panel-anatomy")
+    page.select_option("#anatomy-doc", "shadowed")
+    lab_idle(page, "panel-anatomy")
+    page.locator("#anatomy-result .seg.k-appended").focus()
+    page.screenshot(path=OUT / f"{tag}-11-anatomy.png", full_page=True)
 
 
 def main() -> None:

@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -17,10 +18,13 @@ from pypdf.errors import PyPdfError
 
 from pqc_sign.algorithms import ALGORITHMS
 from pqc_sign.crypto_wrapper import UnifiedSigner
+from pqc_sign.slhdsa_trace import PARAMS
 from pqc_sign.web import session as session_mod
+from pqc_sign.web.limits import BodyLimit
 from pqc_sign.web.session import ROLES, DemoSession, StepError, UploadTooLarge
 
 STATIC_DIR = Path(__file__).parent / "static"
+MAX_JSON_BODY_BYTES = 64 * 1024
 
 
 class KeygenBody(BaseModel):
@@ -33,6 +37,15 @@ class SignBody(BaseModel):
 
 class VerifyBody(BaseModel):
     document: str
+
+
+class MldsaLabBody(BaseModel):
+    algorithm: str
+    message: str
+
+
+class SlhdsaLabBody(MldsaLabBody):
+    flip: str | None = None
 
 
 def _algorithm_rows() -> list[dict]:
@@ -48,9 +61,21 @@ def _algorithm_rows() -> list[dict]:
                 "core": a.core,
                 "pk_bytes": sizes["pk_bytes"],
                 "sig_bytes": sizes["sig_bytes"],
+                "sig_is_upper_bound": a.signature_size_is_upper_bound,
+                "hypertree_layers": PARAMS[a.name].d if a.name in PARAMS else None,
             }
         )
     return rows
+
+
+def _body_limit(method: str, path: str) -> tuple[int, str] | None:
+    """Body-size rule for POST routes: uploads get the file limit, other API calls 64 KiB."""
+    if method != "POST" or not path.startswith("/api/"):
+        return None
+    if path == "/api/upload":
+        mb = session_mod.MAX_UPLOAD_BYTES // (1024 * 1024)
+        return session_mod.MAX_UPLOAD_BYTES + 64 * 1024, f"file too large: limit is {mb} MB"
+    return MAX_JSON_BODY_BYTES, f"request too large: limit is {MAX_JSON_BODY_BYTES // 1024} KiB"
 
 
 def create_app(workdir: Path | None = None) -> FastAPI:
@@ -67,12 +92,6 @@ def create_app(workdir: Path | None = None) -> FastAPI:
         if request.method != "GET" and origin:
             if urlparse(origin).netloc != request.headers.get("host", ""):
                 return JSONResponse({"error": "cross-origin request refused"}, status_code=403)
-        # Refuse oversized uploads from the declared length, before the body is read.
-        if request.url.path == "/api/upload":
-            declared = request.headers.get("content-length", "")
-            if declared.isdigit() and int(declared) > session_mod.MAX_UPLOAD_BYTES + 64 * 1024:
-                limit = session_mod.MAX_UPLOAD_BYTES // (1024 * 1024)
-                return JSONResponse({"error": f"file too large: limit is {limit} MB"}, 413)
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
             # always revalidate: after an update the browser must not run a stale app.js
@@ -90,6 +109,12 @@ def create_app(workdir: Path | None = None) -> FastAPI:
     @app.exception_handler(UploadTooLarge)
     async def _too_large(_: Request, exc: UploadTooLarge) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=413)
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_: Request, exc: RequestValidationError) -> JSONResponse:
+        first = exc.errors()[0]
+        field = ".".join(str(p) for p in first["loc"] if p != "body" and not isinstance(p, int))
+        return JSONResponse({"error": f"{field or 'request body'}: {first['msg']}"}, 400)
 
     @app.exception_handler(ValueError)
     async def _value(_: Request, exc: ValueError) -> JSONResponse:
@@ -157,6 +182,29 @@ def create_app(workdir: Path | None = None) -> FastAPI:
         except KeyError:
             return JSONResponse({"error": "not found"}, status_code=404)
 
+    @app.post("/api/lab/mldsa")
+    def lab_mldsa(body: MldsaLabBody) -> dict:
+        return session.lab_mldsa(body.algorithm, body.message)
+
+    @app.post("/api/lab/slhdsa")
+    def lab_slhdsa(body: SlhdsaLabBody) -> dict:
+        return session.lab_slhdsa(body.algorithm, body.message, body.flip)
+
+    @app.get("/api/anatomy/{role}")
+    def anatomy(role: str):
+        try:
+            return session.anatomy(role)
+        except KeyError:
+            return JSONResponse({"error": "not found"}, status_code=404)
+
+    @app.post("/api/shadow")
+    def shadow() -> dict:
+        return session.shadow()
+
+    @app.post("/api/fault")
+    def fault() -> dict:
+        return session.fault()
+
     @app.get("/files/{name}", include_in_schema=False)
     def files(name: str):
         role = name.removesuffix(".pdf")
@@ -176,4 +224,5 @@ def create_app(workdir: Path | None = None) -> FastAPI:
         )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.add_middleware(BodyLimit, rule=_body_limit)
     return app

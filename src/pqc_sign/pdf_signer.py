@@ -28,7 +28,8 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 
 from pqc_sign.algorithms import get_algorithm
 from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner, fingerprint, load_public_key
@@ -98,6 +99,10 @@ class VerifyResult:
 
 
 _UNKNOWN_CHECKS = {"content_intact": None, "no_extra_data": None, "signer_trusted": None}
+
+
+class SelfCheckError(ValueError):
+    """The signer's own signature failed verification, so no document was produced."""
 
 
 class _Malformed(ValueError):
@@ -283,7 +288,9 @@ def sign_bytes(
     )
     signature = signer.sign(payload)
     if not signer.verify(payload, signature, kp.public_key):
-        raise ValueError("the public key does not match the secret key; refusing to sign")
+        raise SelfCheckError(
+            "signature self-check failed (faulty signature or mismatched key); refusing to sign"
+        )
     info = SignatureInfo(
         alg=spec.name,
         digest_alg=spec.digest_alg,
@@ -573,3 +580,81 @@ def flip_byte_pdf(src: Path, dst: Path, offset: int | None = None) -> int:
     data[offset] ^= 0x01
     Path(dst).write_bytes(bytes(data))
     return offset
+
+
+def shadow_update_bytes(
+    signed: bytes, find: str = "1,000,000", replace: str = "9,000,000"
+) -> bytes:
+    """Append a real incremental update that rewrites the page text (the "shadow" attack).
+
+    The signature fields and the signed bytes stay untouched, so a plain reader shows
+    ``replace`` while verification reports ``MODIFIED_AFTER_SIGNING``: only the byte-exact
+    comparison of everything after the signed range exposes the extra revision.
+    """
+    try:
+        info = _read_info(signed)
+    except Exception:  # noqa: BLE001 — unreadable input is simply "not signed"
+        info = None
+    if info is None:
+        raise ValueError("the PDF is not signed")
+    try:
+        writer = PdfWriter(io.BytesIO(signed), incremental=True)
+        changed = False
+        for page in writer.pages:
+            contents = page.get_contents()
+            data = contents.get_data() if contents is not None else b""
+            if find.encode() in data:
+                stream = DecodedStreamObject()
+                stream.set_data(data.replace(find.encode(), replace.encode()))
+                page[NameObject("/Contents")] = writer._add_object(stream)  # noqa: SLF001
+                changed = True
+        out = io.BytesIO()
+        writer.write(out)
+    except Exception as e:  # noqa: BLE001 — pypdf raises many types on malformed structure
+        raise ValueError(f"cannot rewrite this document: {e}") from e
+    if not changed:
+        raise ValueError(f"text {find!r} not found in the page content")
+    return out.getvalue()
+
+
+def shadow_supported(data: bytes, find: str) -> bool:
+    """Whether ``find`` occurs in the decoded content of some page (cheap, never raises).
+
+    This is the precondition of :func:`shadow_update_bytes`; unreadable documents are
+    simply "not supported".
+    """
+    try:
+        for page in PdfReader(io.BytesIO(data)).pages:
+            contents = page.get_contents()
+            if contents is not None and find.encode() in contents.get_data():
+                return True
+    except Exception:  # noqa: BLE001 — any parse failure means the scene is unavailable
+        pass
+    return False
+
+
+class FaultySigner:
+    """Demo double for a fault during signing: one bit of the finished signature is flipped.
+
+    Models the fault attacks on SLH-DSA signing (e.g. Rowhammer, 2025): a faulty signature can
+    leak forgeable material, so a signer must verify what it produced before releasing it.
+    ``sign_bytes`` does exactly that and refuses to return a PDF. This is a demonstration
+    double: it exposes only the attributes ``sign_bytes`` uses (``keypair``, ``spec``,
+    ``sign``, ``verify``), not the full ``UnifiedSigner`` interface.
+    """
+
+    def __init__(self, signer: UnifiedSigner, layer_offset: int):
+        self._signer = signer
+        self.layer_offset = layer_offset
+        self.keypair = signer.keypair
+        self.spec = signer.spec
+        self.verify = signer.verify
+
+    def sign(self, message: bytes) -> bytes:
+        sig = bytearray(self._signer.sign(message))
+        if not 0 <= self.layer_offset < len(sig):
+            raise ValueError(
+                f"layer_offset {self.layer_offset} is outside the signature (0..{len(sig)})"
+            )
+        sig[self.layer_offset] ^= 0x01
+        return bytes(sig)
