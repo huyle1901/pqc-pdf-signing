@@ -172,3 +172,20 @@ quick benchmark).
    referenced by the team's report — do not rename them.
 8. All repo documentation, comments, CSV columns and figure labels are in English.
 9. Work spec by spec: plan in `docs/plans/`, TDD, English Conventional Commits.
+
+## Branches, commits and pull requests
+
+- One change per branch and per pull request: one spec, one bug fix or one chore. Later specs
+  may be stacked on the previous spec's branch (PR base = that branch) so each diff shows one spec.
+- Branch names: `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `test/<slug>`, `chore/<slug>`.
+- Commit messages and **pull request titles** follow [Conventional Commits](https://www.conventionalcommits.org/):
+  `<type>(<optional scope>): <imperative summary>`, lower-case type, no trailing period, English.
+  Types: `feat` (user-visible feature), `fix` (bug fix), `docs`, `test`, `refactor`, `perf`,
+  `style` (formatting/visual only), `build`, `ci`, `chore` (data, housekeeping, e.g.
+  `chore(results): add the full benchmark run of 2026-11-30`). Add `(S<n>)` for spec work, e.g.
+  `feat: results and standards dashboard (S10)`.
+- PR description: what changed and why, how it was tested (commands and results), and the CSV
+  impact for the evaluation team (or "None").
+- Merge with a merge commit (keeps stacked branches valid) whose subject is the PR title followed
+  by the PR number, e.g. `fix: byte-map labels state the range once (#7)`.
+- Every bug found by hand becomes a failing test first, then a `fix:` PR of its own.
