@@ -278,7 +278,8 @@ class DemoSession:
     @_locked
     def load_sample(self, sample_id: str) -> dict:
         spec = SAMPLES[sample_id]  # KeyError for unknown ids
-        data = spec.build(self._keys.load_or_create if self._keys else None)
+        provider = (lambda name, alg: self._keypair_for(name, alg)[0]) if self._keys else None
+        data = spec.build(provider)
         result = self._accept_document(
             f"{spec.id}.pdf", data, "sample", f"Loaded sample document: {spec.title}."
         )

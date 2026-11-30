@@ -183,6 +183,7 @@ const stageOn = () => document.body.classList.contains("stage");
 
 function setStage(on) {
   document.body.classList.toggle("stage", on);
+  clearStageError();
   const toggle = $("#stage-toggle");
   toggle.setAttribute("aria-pressed", String(on));
   if (!on) $(".report").classList.remove("open");

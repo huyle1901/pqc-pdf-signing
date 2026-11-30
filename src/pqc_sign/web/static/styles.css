@@ -169,6 +169,8 @@ button, select, input, label.file-button { font: inherit; color: inherit; }
   letter-spacing: 0;
 }
 .badge[hidden] { display: none; }
+/* Several notice events must never push the masthead controls off screen. */
+.brand .badge { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tagline { color: var(--muted); font-size: var(--fs-sm); max-width: 60ch; margin-top: 0.15rem; }
 @media (max-width: 1799px) { .tagline { display: none; } }

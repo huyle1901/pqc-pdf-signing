@@ -68,10 +68,15 @@ function revealCurrentStep() {
   step.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
 }
 
+// The stage error belongs to the view and mode it appeared in: leaving either clears it.
+function clearStageError() {
+  $("#stage-error").textContent = "";
+}
+
 function clearErrors() {
   $$(".step .error").forEach((e) => (e.textContent = ""));
   $("#compare-error").textContent = "";
-  $("#stage-error").textContent = "";
+  clearStageError();
 }
 
 // Step errors show inline under their step. Stage mode hides the steps that are not current, so
@@ -277,7 +282,9 @@ function renderSteps(st) {
   $("#sample").disabled = ui.busy;
   $("#load-sample").disabled = ui.busy || !$("#sample").value;
   $("#recording-badge").hidden = !(st && st.recording);
-  $("#recording-badge").textContent = st && st.recording_notice ? `Recording keys: ${st.recording_notice}` : "Recording keys";
+  const badgeText = st && st.recording_notice ? `Recording keys: ${st.recording_notice}` : "Recording keys";
+  $("#recording-badge").textContent = badgeText;
+  $("#recording-badge").title = badgeText; // the badge is cut short with an ellipsis: the title has it all
   $("#algorithm").disabled = ui.busy || !(st && st.documents.original);
   $("#encoding").disabled = ui.busy || !(st && st.alice);
 
@@ -586,6 +593,7 @@ let currentView = null;
 
 function switchView(view, focus = false) {
   currentView = view;
+  clearStageError();
   for (const b of $$(".view-tab")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   if (view === "inside") insideShown(ui.currentDoc);

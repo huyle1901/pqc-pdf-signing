@@ -14,7 +14,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner, load_keypair, save_keypair
+from pqc_sign.crypto_wrapper import KeyPair, load_keypair, save_keypair
 
 
 class RecordingKeys:
@@ -52,14 +52,6 @@ class RecordingKeys:
 
     def save(self, name: str, kp: KeyPair) -> None:
         self._store(f"{name}-{kp.algorithm}", kp)
-
-    def load_or_create(self, name: str, algorithm: str) -> KeyPair:
-        kp = self.load(name, algorithm)
-        if kp is None:
-            with UnifiedSigner(algorithm) as s:
-                kp = s.generate_keypair()
-            self.save(name, kp)
-        return kp
 
     def _store(self, stem: str, kp: KeyPair) -> None:
         with tempfile.TemporaryDirectory(dir=self.directory, prefix=".tmp-") as tmp:

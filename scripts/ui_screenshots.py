@@ -10,9 +10,13 @@ Screenshots go to results/ui-screenshots/ (gitignored).
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.e2e._helpers import settle  # noqa: E402  one shared "no animation running" wait
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "ui-screenshots"
 VIEWPORTS = {"1280x720": (1280, 720), "1920x1080": (1920, 1080), "390x844": (390, 844)}
@@ -23,11 +27,11 @@ def click(page: Page, text: str) -> None:
     page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
 
 
-def settle(page: Page) -> None:
-    """Wait until no CSS animation runs (the same condition the browser tests use)."""
-    page.wait_for_function(
-        "document.getAnimations().every(a => a.playState !== 'running')", timeout=10_000
-    )
+def verdict_done(page: Page) -> None:
+    """Wait for the verdict motion: the class is set on the demo view, then removed again."""
+    page.wait_for_selector("#view-demo.stamp", state="attached")
+    page.wait_for_selector("#view-demo:not(.stamp)", state="attached")
+    settle(page)
 
 
 def lab_idle(page: Page, panel: str) -> None:
@@ -52,23 +56,23 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     click(page, "Sign as Alice")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    settle(page)
+    verdict_done(page)
     page.screenshot(path=OUT / f"{tag}-1-valid.png", full_page=True)
     stage(page, tag)
     click(page, "Change 1,000,000 to 9,000,000")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    settle(page)
+    verdict_done(page)
     page.screenshot(path=OUT / f"{tag}-2-invalid.png", full_page=True)
     click(page, "Forge and re-sign as Mallory")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    settle(page)
+    verdict_done(page)
     page.screenshot(path=OUT / f"{tag}-3-untrusted.png", full_page=True)
     click(page, "Shadow update as Mallory")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    settle(page)
+    verdict_done(page)
     page.screenshot(path=OUT / f"{tag}-4-shadow.png", full_page=True)
     click(page, "Inject a signing fault")
     page.locator("#fault-result").scroll_into_view_if_needed()
@@ -110,6 +114,7 @@ def inside(page: Page, tag: str) -> None:
         page.select_option("#slhdsa-flip", flip)
         page.get_by_role("button", name="Sign with liboqs and trace").click()
         lab_idle(page, "panel-slhdsa")
+        page.wait_for_selector("#slhdsa-result svg.hypertree.drawn")
         settle(page)
         page.screenshot(path=OUT / f"{tag}-{name}.png", full_page=True)
 

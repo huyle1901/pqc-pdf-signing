@@ -369,17 +369,39 @@ def _tab_to(page, selector: str) -> None:
 
 
 def test_space_scrolls_a_keyboard_focused_text_region(server, browser):
-    page, _, _ = _load(browser, server)
-    page.keyboard.press("Space")  # contract
+    page, _, _ = _load(browser, server, size=(1280, 720))
+    page.select_option("#sample", "report")  # six pages: the text region overflows
+    page.get_by_role("button", name="Load sample").click()
     idle(page)
+    page.wait_for_selector("#page-text .page")
     _tab_to(page, "#page-text")
+    assert page.evaluate("document.querySelector('#page-text').scrollTop") == 0
     page.keyboard.press("Space")  # native: scrolls the region, the story stays
-    idle(page)
+    page.wait_for_function("document.querySelector('#page-text').scrollTop > 0")  # may ease in
     assert _sign_state(page) == "contract"
     page.click("body", position={"x": 5, "y": 400})  # focus leaves: Space is a story key again
     page.keyboard.press("Space")
     idle(page)
     assert _sign_state(page) == "contract,key"
+    page.close()
+
+
+def test_space_leaves_a_focused_attempts_table_to_the_browser(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.press("i")
+    page.get_by_role("button", name="Sign with the reference implementation").click()
+    page.wait_for_selector("#mldsa-result .table-scroll")
+    page.wait_for_function(
+        "document.getElementById('panel-mldsa').getAttribute('aria-busy') === 'false'"
+    )
+    _tab_to(page, ".table-scroll")
+    # a listener added after the shortcut handler sees whether it claimed the key
+    page.evaluate(
+        "window.__claimed = null;"
+        "document.addEventListener('keydown', (e) => { window.__claimed = e.defaultPrevented; });"
+    )
+    page.keyboard.press("Space")
+    assert page.evaluate("window.__claimed") is False
     page.close()
 
 
@@ -459,4 +481,35 @@ def test_toast_stays_rendered_so_screen_readers_announce_it(server, browser):
     assert page.locator("#toast").is_hidden()  # empty: nothing to see
     page.keyboard.press("r")
     assert page.locator("#toast").is_visible()
+    page.close()
+
+
+def test_long_recording_notice_cannot_push_the_controls_off_screen(server, browser):
+    page, _, _ = _load(browser, server, size=(1280, 720))
+    page.keyboard.press("s")
+    notice = "; ".join(f"regenerated alice-ML-DSA-{n} (file was unreadable)" for n in range(8))
+    page.evaluate(
+        "(n) => { ui.state.recording = true; ui.state.recording_notice = n; render(); }", notice
+    )
+    badge = page.locator("#recording-badge")
+    assert badge.is_visible()
+    assert badge.get_attribute("title") == f"Recording keys: {notice}"
+    for name in ("Stage", "Shortcuts", "Start over"):
+        box = page.get_by_role("button", name=name, exact=True).bounding_box()
+        assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= 1280
+    assert page.evaluate("document.documentElement.scrollWidth") <= 1280
+    page.close()
+
+
+def test_stage_error_clears_on_view_switch_and_stage_toggle(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.press("s")
+    page.evaluate("showError('sign', 'Sign first, please.')")
+    assert page.locator("#stage-error").is_visible()
+    page.keyboard.press("c")
+    assert page.inner_text("#stage-error") == ""
+    page.keyboard.press("d")
+    page.evaluate("showError('sign', 'Sign first, please.')")
+    page.keyboard.press("s")
+    assert page.inner_text("#stage-error") == ""
     page.close()
