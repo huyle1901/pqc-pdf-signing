@@ -47,3 +47,41 @@ def test_whynow_covers_the_required_items():
     ):
         assert needle in text, needle
     assert any(e["confidence"] == "secondary" for e in _entries())
+
+
+def test_readme_shortcut_table_matches_the_key_actions():
+    """README.md lists exactly the actions of KEY_ACTIONS in keys.js (keys and labels)."""
+    keys_js = (Path(web.__file__).parent / "static" / "keys.js").read_text(encoding="utf-8")
+    block = keys_js[
+        keys_js.index("const KEY_ACTIONS") : keys_js.index(
+            "// ---", keys_js.index("const KEY_ACTIONS")
+        )
+    ]
+    actions = re.findall(r'shown: \[([^\]]*)\], group: "([^"]+)",\s*label: "([^"]+)"', block)
+    expected = [
+        (group, " or ".join(re.findall(r'"([^"]+)"', shown)), label)
+        for shown, group, label in actions
+    ]
+    readme = (Path(web.__file__).parents[3] / "README.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| (Story|Documents|Views|Display) \| (.+?) \| (.+?) \|$", readme, re.M)
+    assert len(expected) >= 10
+    assert rows == expected
+
+
+def test_whynow_fips_entry_cites_both_standards():
+    fips = next(e for e in _entries() if e["title"].startswith("NIST publishes FIPS 204"))
+    assert "FIPS 204" in fips["source"]["id_or_url_text"]
+    assert "FIPS 205" in fips["source"]["id_or_url_text"]
+
+
+def test_whynow_has_no_placeholder_wording():
+    assert not [e["title"] for e in _entries() if "undated" in e["detail"].lower()]
+
+
+def test_whynow_ir_8547_date_is_primary_and_details_are_secondary():
+    entries = [e for e in _entries() if "IR 8547" in e["title"]]
+    by_confidence = {e["confidence"]: e for e in entries}
+    assert set(by_confidence) == {"primary", "secondary"}
+    assert "csrc.nist.gov" in by_confidence["primary"]["source"]["id_or_url_text"]
+    assert by_confidence["primary"]["date"] == by_confidence["secondary"]["date"]
+    assert "postquantum.com" in by_confidence["secondary"]["source"]["id_or_url_text"]

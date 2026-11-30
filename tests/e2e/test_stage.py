@@ -448,3 +448,15 @@ def test_space_skips_the_unavailable_shadow_scene(server, browser):
     idle(page)
     assert page.locator("#fault-result").is_visible()
     page.close()
+
+
+def test_toast_stays_rendered_so_screen_readers_announce_it(server, browser):
+    page, _, _ = _load(browser, server, clock=True)
+    assert page.evaluate(
+        "(() => { const t = document.querySelector('#toast'); "
+        "return !t.hidden && getComputedStyle(t).display !== 'none' && t.textContent === ''; })()"
+    )
+    assert page.locator("#toast").is_hidden()  # empty: nothing to see
+    page.keyboard.press("r")
+    assert page.locator("#toast").is_visible()
+    page.close()

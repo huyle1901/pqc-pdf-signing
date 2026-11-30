@@ -156,10 +156,9 @@ def create_app(workdir: Path | None = None, recording: bool = False) -> FastAPI:
 
     @app.post("/api/sample/{sample_id}")
     def sample(sample_id: str):
-        try:
-            return session.load_sample(sample_id)
-        except KeyError:
+        if sample_id not in session_mod.SAMPLES:
             return JSONResponse({"error": "not found"}, status_code=404)
+        return session.load_sample(sample_id)
 
     @app.post("/api/upload")
     async def upload(file: UploadFile = File(...)) -> dict:  # noqa: B008

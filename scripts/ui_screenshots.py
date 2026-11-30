@@ -23,6 +23,13 @@ def click(page: Page, text: str) -> None:
     page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
 
 
+def settle(page: Page) -> None:
+    """Wait until no CSS animation runs (the same condition the browser tests use)."""
+    page.wait_for_function(
+        "document.getAnimations().every(a => a.playState !== 'running')", timeout=10_000
+    )
+
+
 def lab_idle(page: Page, panel: str) -> None:
     page.wait_for_function(
         f"document.getElementById('{panel}').getAttribute('aria-busy') === 'false'"
@@ -35,7 +42,7 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     page.goto(url)
     page.wait_for_load_state("networkidle")
     page.evaluate("localStorage.removeItem('pqc-notary-stage')")
-    page.wait_for_timeout(600)  # let the timeline entrance finish
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-00-whynow.png", full_page=True)
     page.get_by_role("button", name="Start the demo").click()
     page.screenshot(path=OUT / f"{tag}-0-empty.png", full_page=True)
@@ -45,23 +52,23 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     click(page, "Sign as Alice")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(1200)  # verdict motion done
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-1-valid.png", full_page=True)
     stage(page, tag)
     click(page, "Change 1,000,000 to 9,000,000")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(1200)  # verdict motion done
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-2-invalid.png", full_page=True)
     click(page, "Forge and re-sign as Mallory")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(1200)  # verdict motion done
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-3-untrusted.png", full_page=True)
     click(page, "Shadow update as Mallory")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(1200)  # verdict motion done
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-4-shadow.png", full_page=True)
     click(page, "Inject a signing fault")
     page.locator("#fault-result").scroll_into_view_if_needed()
@@ -76,7 +83,7 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
 def stage(page: Page, tag: str) -> None:
     """Stage mode (presenting) on the VALID verdict, with and without the report drawer."""
     page.keyboard.press("s")
-    page.wait_for_timeout(300)
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-1s-stage.png")
     page.get_by_role("button", name="Show report").click()
     page.screenshot(path=OUT / f"{tag}-1s-stage-report.png")
@@ -90,7 +97,7 @@ def inside(page: Page, tag: str) -> None:
     page.select_option("#mldsa-alg", "ML-DSA-44")
     page.get_by_role("button", name="Sign with the reference implementation").click()
     lab_idle(page, "panel-mldsa")
-    page.wait_for_timeout(1500)
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-7-mldsa.png", full_page=True)
 
     page.get_by_role("tab", name="SLH-DSA lab").click()
@@ -103,7 +110,7 @@ def inside(page: Page, tag: str) -> None:
         page.select_option("#slhdsa-flip", flip)
         page.get_by_role("button", name="Sign with liboqs and trace").click()
         lab_idle(page, "panel-slhdsa")
-        page.wait_for_timeout(2500)
+        settle(page)
         page.screenshot(path=OUT / f"{tag}-{name}.png", full_page=True)
 
     page.get_by_role("tab", name="PDF anatomy").click()
@@ -111,7 +118,7 @@ def inside(page: Page, tag: str) -> None:
     page.select_option("#anatomy-doc", "shadowed")
     lab_idle(page, "panel-anatomy")
     page.locator("#anatomy-result .seg.k-appended").focus()
-    page.wait_for_timeout(300)  # the result fades back in after a run
+    settle(page)
     page.screenshot(path=OUT / f"{tag}-11-anatomy.png", full_page=True)
 
 

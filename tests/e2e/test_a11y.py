@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from ._helpers import click, idle, open_demo, watch
+from ._helpers import click, idle, open_demo, settle, watch
 
 pytest.importorskip("playwright.sync_api")
 axe_sync = pytest.importorskip("axe_playwright_python.sync_playwright")
@@ -83,13 +83,6 @@ def test_report_drawer_can_be_closed_in_stage(server, browser):
     page.close()
 
 
-def _settle(page) -> None:
-    """Wait until no CSS animation runs (axe measures colours, which fade-ins would distort)."""
-    page.wait_for_function(
-        "document.getAnimations().every(a => a.playState !== 'running')", timeout=10_000
-    )
-
-
 def _lab_idle(page, panel: str) -> None:
     page.wait_for_function(
         f"document.getElementById('{panel}').getAttribute('aria-busy') === 'false'"
@@ -142,7 +135,7 @@ def _prepare(page, server, view: str) -> None:
         _to_valid(page, server)
         page.keyboard.press("s")
         page.get_by_role("button", name="Show report").click()
-    _settle(page)
+    settle(page)
 
 
 VIEWS = [
@@ -224,7 +217,7 @@ def test_stage_toggle_shows_pressed_state(server, browser):
     off = toggle.evaluate(background)
     page.keyboard.press("s")
     assert toggle.get_attribute("aria-pressed") == "true"
-    _settle(page)  # buttons ease their colours (120 ms)
+    settle(page)  # buttons ease their colours (120 ms)
     page.wait_for_function("document.getAnimations().length === 0")
     on = toggle.evaluate(background)
     assert on != off

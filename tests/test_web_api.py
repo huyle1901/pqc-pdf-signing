@@ -429,3 +429,12 @@ def test_recording_badge_is_not_part_of_the_page_title(tmp_path):
     html = TestClient(create_app(tmp_path / "ws")).get("/").text
     assert "<h1>PQC Notary</h1>" in html
     assert html.index('id="recording-badge"') > html.index("</h1>")
+
+
+def test_a_key_error_inside_a_sample_load_is_not_reported_as_unknown_sample(client, monkeypatch):
+    def broken(_sample_id):
+        raise KeyError("internal bug")
+
+    monkeypatch.setattr(client.app.state.session, "load_sample", broken)
+    assert client.post("/api/sample/contract").status_code == 400  # not the 404 of an unknown id
+    assert client.post("/api/sample/nope").status_code == 404

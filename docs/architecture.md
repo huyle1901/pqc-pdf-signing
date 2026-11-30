@@ -54,7 +54,7 @@ flowchart LR
 | `slhdsa_trace.py` | Inspection only. Pure-Python FIPS 205 verification (Alg. 20) that decodes a liboqs signature into R / FORS / hypertree layers and recomputes `idx_tree` / `idx_leaf`. With a known-good `reference` signature it localises a fault to one layer or to FORS. |
 | `pdf_anatomy.py` | Splits a PDF into labelled byte segments (original bytes, canonical update, signature, appended or garbled data). |
 | `fixtures.py` | Deterministic test and demo documents. `SAMPLES` (a `SampleSpec` per entry: id, title, description, `kind` of `pdf` or `invalid`, builder) feeds the demo's sample picker; the "signed by someone else" sample takes a key loader so it can use a persistent key. |
-| `web/recording_keys.py` | `RecordingKeys`: the key store behind `pqc-pdf ui --recording`. Keys live in one private directory (`~/.pqc-notary-recording/keys/`); an unreadable, damaged or wrong-algorithm file is regenerated, replaced atomically and reported in `notice`. |
+| `web/recording_keys.py` | `RecordingKeys`: the key store behind `pqc-pdf ui --recording`. Keys live in one private directory (`~/.pqc-notary-recording/keys/`); an unreadable, damaged or wrong-algorithm file is regenerated, replaced atomically and reported in `notice` (one reason per event, cleared on each reset). Opening the store makes the directory 0700 and removes leftover `.tmp-*` directories. |
 | `web/` | Offline demo UI (`pqc-pdf ui`), including the *Inside the algorithm* view and a request-body size limit (`web/limits.py`). |
 
 ### Inspection modules (Inside the algorithm)
@@ -99,8 +99,11 @@ layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab
 - **Keyboard and stage mode.** `static/keys.js` defines one `KEY_ACTIONS` table (id, keys, label,
   group, `enabled`, `run`). The key handler and the `?` overlay both read it, so a shortcut
   cannot be missing from the help. Story keys apply only on the Live demo view; elsewhere Space
-  scrolls natively. Stage mode toggles a `stage` class on `<body>`, persists in `localStorage`
-  and requests full screen where available.
+  scrolls natively, as does Space on a region reached with Tab; a held key acts once. Stage mode
+  toggles a `stage` class on `<body>`, persists in `localStorage` and requests full screen where
+  available (leaving full screen with the browser's Esc keeps it). Because it hides every step but
+  the current one, step errors are also written to `#stage-error`, the one error surface shown there.
+  `#toast` is always rendered (empty means invisible) so screen readers announce it.
 - **Accessibility tests.** `tests/e2e/test_a11y.py` runs axe-core (via the dev dependency
   `axe-playwright-python`, bundled so it works offline) on every view with no serious or critical
   violations, plus keyboard, reduced-motion and focus checks. `tests/test_token_contrast.py`

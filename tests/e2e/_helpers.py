@@ -10,6 +10,13 @@ def idle(page) -> None:
     page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
 
 
+def settle(page) -> None:
+    """Wait until no CSS animation runs (fade-ins distort measured colours and screenshots)."""
+    page.wait_for_function(
+        "document.getAnimations().every(a => a.playState !== 'running')", timeout=10_000
+    )
+
+
 def open_demo(page) -> None:
     """The page opens on "Why now": switch to the live demo story."""
     page.get_by_role("button", name="Live demo").click()

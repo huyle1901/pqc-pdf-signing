@@ -100,9 +100,7 @@ const KEY_ACTIONS = [
 let resetTimer = null;
 
 function toast(message) {
-  const box = $("#toast");
-  box.textContent = message;
-  box.hidden = !message;
+  $("#toast").textContent = message; // always rendered, so a screen reader announces the change
 }
 
 function cancelReset() {

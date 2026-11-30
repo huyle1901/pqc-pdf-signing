@@ -50,26 +50,28 @@ talk; the *Start the demo* button (or `D`) moves to the live story. The current 
 the URL hash (`#whynow`, `#demo`, `#compare`, `#inside`), so a reload or the browser's back
 button returns to the same view.
 
-With `--recording` the notary CA key and Alice's keys persist in `~/.pqc-notary-recording/keys/`
+With `--recording` the notary CA key, Alice's keys and the previous signer's key persist in `~/.pqc-notary-recording/keys/`
 (a private directory; key files are mode 0600), so fingerprints stay the same across *Start over*,
-restarts and re-takes. A badge next to the title reads "Recording keys"; it also reports a key
-that had to be regenerated because its file was unreadable. Delete that directory to start with
+restarts and re-takes. A badge next to the title reads "Recording keys"; it also reports each key
+that had to be regenerated (its file was unreadable or held another algorithm). The command refuses to start
+if the key directory cannot be created or written. Delete that directory to start with
 new keys. Everything else (documents, signatures) is rebuilt on each run.
 
 Step 1 has a sample picker next to the upload button; choose one and press *Load sample*:
 
 | Sample | Purpose |
 |---|---|
-| Sales contract | The standard story: the amount 1,000,000 VND that Mallory later edits. Needed for the shadow-update scene. |
-| Invoice | A short one-page document for a second signing. |
-| Quarterly report (6 pages) | A multi-page document to show page text and file growth. |
-| Contract already signed by someone else | Signed by a previous signer the notary does not certify: shows `UNTRUSTED SIGNER` until Alice re-signs it. |
+| Sales contract | The standard story: the amount 1,000,000 VND that Mallory later edits. |
+| Invoice | A short one-page document for a second signing; it carries the same amount. |
+| Quarterly report (6 pages) | A multi-page document to show page text and file growth. It has no 1,000,000 amount, so the shadow-update scene is unavailable (the demo says so). |
+| Contract already signed by someone else | Signed by a previous signer the notary does not certify: shows `UNTRUSTED SIGNER` until Alice re-signs it. Works with the shadow-update scene too. |
 | Corrupted PDF | A truncated file; the demo refuses it with a clear message. |
 | Not a PDF | Plain text with a `.pdf` name; refused as well. |
 
 **Stage mode** (`S`, or the *Stage* button) is for projectors and screen recordings: it hides the
 tagline and every step but the current one, and requests full screen. The
-choice is remembered in the browser; `Esc` leaves it. The signature report moves into a drawer
+choice is remembered in the browser; `S` or `Esc` on the page leaves it (leaving full screen with the
+browser's own `Esc` keeps stage mode). The signature report moves into a drawer
 (*Show report* / *Hide report*).
 
 **Keyboard shortcuts** (press `?` for the same list in the page; shortcuts are ignored while
@@ -77,7 +79,7 @@ typing in a field):
 
 | Group | Keys | Action |
 |---|---|---|
-| Story | Space or → | Next story step (Live demo view only) |
+| Story | Space or → | Next story step |
 | Story | V | Verify the shown document |
 | Story | R | Start over (press twice) |
 | Documents | 1–5 | Show a document tab |
@@ -90,7 +92,9 @@ typing in a field):
 | Display | ? | This list of shortcuts |
 | Display | Esc | Close this list, or leave stage mode |
 
-On the other views Space keeps its normal behaviour (it scrolls the page).
+The story keys work on the Live demo view only; on the other views Space keeps its normal behaviour
+(it scrolls the page), and so does Space on a text region or button you reached with Tab. A held key
+acts once. With a document tab focused, ← and → move between the tabs.
 
 **Inside the algorithm** (third tab at the top): *ML-DSA lab* signs a message you type and replays
 every attempt of the signing loop with its four rejection gates (the actual values against their

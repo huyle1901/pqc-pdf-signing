@@ -972,7 +972,8 @@ body[aria-busy="true"] { cursor: progress; }
   padding: 0.6rem 1.2rem; border-radius: 999px; background: var(--ink); color: var(--paper);
   font-weight: 650; box-shadow: var(--lift);
 }
-.toast[hidden] { display: none; }
+/* Empty means invisible but still rendered: display:none would stop screen readers announcing it. */
+.toast:empty { padding: 0; box-shadow: none; }
 /* One error surface for stage mode: the inline step errors are hidden there (a step may not be shown). */
 .stage-error { display: none; }
 body.stage .stage-error:not(:empty) {
