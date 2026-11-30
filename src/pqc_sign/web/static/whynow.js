@@ -25,7 +25,7 @@ function renderTimeline(entries) {
 }
 
 async function initWhyNow() {
-  $("#start-demo").addEventListener("click", () => switchView("demo"));
+  $("#start-demo").addEventListener("click", () => goToView("demo"));
   try {
     renderTimeline(await api("GET", "/static/whynow.json"));
   } catch (err) {

@@ -60,3 +60,35 @@ def test_whynow_is_default_and_nav_works(server, browser):
     assert page.get_by_role("button", name="Live demo").get_attribute("aria-pressed") == "true"
     assert errors == [] and foreign == []
     page.close()
+
+
+def test_view_is_kept_in_the_url(server, browser):
+    page, errors, foreign = _load(browser, server)
+    page.get_by_role("button", name="Live demo").click()
+    assert page.url.endswith("#demo")
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    assert page.locator("#view-demo").is_visible() and page.locator("#view-whynow").is_hidden()
+    page.get_by_role("button", name="Compare algorithms").click()
+    assert page.locator("#view-compare").is_visible()
+    page.go_back()
+    assert page.locator("#view-demo").is_visible() and page.locator("#view-compare").is_hidden()
+    page.goto(server + "#nonsense")
+    assert page.locator("#view-whynow").is_visible()
+    page.goto(server + "#inside")
+    page.wait_for_load_state("networkidle")
+    assert page.locator("#view-inside").is_visible()
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_focus_moves_to_the_view_heading(server, browser):
+    page, _, _ = _load(browser, server)
+    page.get_by_role("button", name="Start the demo").click()
+    focused = page.evaluate(
+        "document.activeElement.tagName + ':' + document.activeElement.textContent"
+    )
+    assert focused == "H2:Prepare the contract"
+    page.get_by_role("button", name="Why now").click()
+    assert page.evaluate("document.activeElement.id") == "whynow-title"
+    page.close()

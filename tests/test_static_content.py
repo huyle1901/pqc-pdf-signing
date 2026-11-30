@@ -26,6 +26,7 @@ def test_whynow_json_schema_and_sorted():
         assert e["confidence"] in {"primary", "secondary"}
         assert set(e["source"]) == {"name", "id_or_url_text"}
         assert e["source"]["name"].strip() and e["source"]["id_or_url_text"].strip()
+    # Plain string order is chronological for YYYY, YYYY-MM and YYYY-MM-DD (a prefix sorts first).
     dates = [e["date"] for e in entries]
     assert dates == sorted(dates)
 

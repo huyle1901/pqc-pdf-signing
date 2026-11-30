@@ -509,15 +509,38 @@ function renderCompare() {
 
 // ------------------------------------------------------------------ wiring
 
-function switchView(view) {
+// One mapping table: view name <-> URL hash <-> main element.
+const VIEWS = ["whynow", "demo", "compare", "inside"];
+
+function viewFromHash() {
+  const name = location.hash.slice(1);
+  return VIEWS.includes(name) ? name : "whynow";
+}
+
+let currentView = null;
+
+function switchView(view, focus = false) {
+  currentView = view;
   for (const b of $$(".view-tab")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
-  $("#view-whynow").hidden = view !== "whynow";
-  $("#view-demo").hidden = view !== "demo";
-  $("#view-compare").hidden = view !== "compare";
-  $("#view-inside").hidden = view !== "inside";
+  for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   if (view === "inside") insideShown(ui.currentDoc);
   document.body.classList.toggle("demo-mode", view === "demo");
+  if (focus) {
+    const heading = $("h2", $(`#view-${view}`));
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
 }
+
+// Controls switch at once and record the view in the hash; hashchange (back/forward) switches too.
+function goToView(view) {
+  switchView(view, true);
+  location.hash = view;
+}
+
+window.addEventListener("hashchange", () => {
+  if (viewFromHash() !== currentView) switchView(viewFromHash(), true);
+});
 
 function fillAlgorithms() {
   const select = $("#algorithm");
@@ -536,6 +559,7 @@ function fillAlgorithms() {
 }
 
 async function init() {
+  switchView(viewFromHash());
   for (const b of $$("[data-action]")) {
     const step = b.closest(".step").dataset.step;
     b.addEventListener("click", () => run(step, actions[b.dataset.action]));
@@ -553,7 +577,7 @@ async function init() {
       render();
     });
   }
-  for (const b of $$(".view-tab")) b.addEventListener("click", () => switchView(b.dataset.view));
+  for (const b of $$(".view-tab")) b.addEventListener("click", () => goToView(b.dataset.view));
   for (const b of $$(".doc-mode button")) {
     b.addEventListener("click", () => {
       ui.docMode = b.dataset.mode;
