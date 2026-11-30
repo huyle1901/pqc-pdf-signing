@@ -1,0 +1,448 @@
+{
+  "sources": [
+    {
+      "id": "etsi-ts-119-312",
+      "name": "ETSI TS 119 312 V2.1.1 (June 2026)",
+      "url_text": "https://www.etsi.org/deliver/etsi_ts/119300_119399/119312/02.01.01_60/ts_119312v020101p.pdf"
+    },
+    {
+      "id": "rfcs",
+      "name": "IETF RFCs 9881, 9882, 9814, 9909, 10073, 10082",
+      "url_text": "https://www.rfc-editor.org/info/rfc9881 ; https://www.rfc-editor.org/rfc/rfc9882.html ; https://www.rfc-editor.org/info/rfc9909 ; https://www.rfc-editor.org/rfc/rfc10073.html"
+    },
+    {
+      "id": "cnsa2-vendor-summary",
+      "name": "NSA CNSA 2.0 (Entrust summary, vendor summary)",
+      "url_text": "https://www.entrust.com/blog/2024/05/nsa-announces-update-to-commercial-national-security-algorithm-suite-2-0-and-quantum-computing-faq"
+    },
+    {
+      "id": "project-design",
+      "name": "Project design analysis against ETSI TS 119 312 and RFC 10073",
+      "url_text": "docs/design/2026-11-10-pqc-pdf-signing-design.md"
+    }
+  ],
+  "algorithms": {
+    "RSA-2048": {
+      "nist_category": null,
+      "etsi_ades": {
+        "status": "legacy",
+        "note": "RSA keys below 3,000 bits are phased out after the end of 2026.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [],
+      "cnsa2": {
+        "fit": "not stated",
+        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "Classical; phased out under ETSI and needs a hybrid or replacement for validity beyond 2030."
+    },
+    "RSA-3072": {
+      "nist_category": null,
+      "etsi_ades": {
+        "status": "not stated",
+        "note": "The report only states that keys below 3,000 bits are phased out; classical must be hybridised or replaced beyond 2030.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [],
+      "cnsa2": {
+        "fit": "not stated",
+        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "Classical; above the ETSI 3,000-bit threshold but still needs hybridising for validity beyond 2030."
+    },
+    "ECDSA-P256": {
+      "nist_category": null,
+      "etsi_ades": {
+        "status": "not stated",
+        "note": "The report gives no ETSI status for the curve alone; it names it only as the classical half of a hybrid.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [],
+      "cnsa2": {
+        "fit": "not stated",
+        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "Classical; must be hybridised or replaced where signature validity extends beyond 2030."
+    },
+    "ECDSA-P384": {
+      "nist_category": null,
+      "etsi_ades": {
+        "status": "not stated",
+        "note": "The report gives no ETSI status for the curve alone; it names it only as the classical half of a hybrid.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [],
+      "cnsa2": {
+        "fit": "not stated",
+        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "Classical; must be hybridised or replaced where signature validity extends beyond 2030."
+    },
+    "ML-DSA-44": {
+      "nist_category": 2,
+      "etsi_ades": {
+        "status": "recommended",
+        "note": "Pure ML-DSA is recommended; -65 or -87 are preferred for new deployments.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9881,
+          "title": "ML-DSA in X.509",
+          "note": "Pure ML-DSA only."
+        },
+        {
+          "number": 9882,
+          "title": "ML-DSA in CMS",
+          "note": "CMS signatures."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 specifies only ML-DSA-87, so this parameter set is not the one named.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 204 lattice signature, used as pure ML-DSA."
+    },
+    "ML-DSA-65": {
+      "nist_category": 3,
+      "etsi_ades": {
+        "status": "recommended",
+        "note": "Pure ML-DSA is recommended; -65 and -87 are preferred for new deployments.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9881,
+          "title": "ML-DSA in X.509",
+          "note": "Pure ML-DSA only."
+        },
+        {
+          "number": 9882,
+          "title": "ML-DSA in CMS",
+          "note": "CMS signatures."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 specifies only ML-DSA-87, so this parameter set is not the one named.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 204 lattice signature, used as pure ML-DSA."
+    },
+    "ML-DSA-87": {
+      "nist_category": 5,
+      "etsi_ades": {
+        "status": "recommended",
+        "note": "Pure ML-DSA is recommended; -65 and -87 are preferred for new deployments.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9881,
+          "title": "ML-DSA in X.509",
+          "note": "Pure ML-DSA only."
+        },
+        {
+          "number": 9882,
+          "title": "ML-DSA in CMS",
+          "note": "CMS signatures."
+        }
+      ],
+      "cnsa2": {
+        "fit": "yes",
+        "note": "CNSA 2.0 specifies ML-DSA-87 for all classification levels.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 204 lattice signature, used as pure ML-DSA."
+    },
+    "SLH-DSA-SHA2-128s": {
+      "nist_category": 1,
+      "etsi_ades": {
+        "status": "not listed",
+        "note": "ETSI lists only the 192- and 256-bit SLH-DSA sets, so 128-bit is not listed.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9814,
+          "title": "SLH-DSA in CMS",
+          "note": "Pure SLH-DSA only."
+        },
+        {
+          "number": 9909,
+          "title": "SLH-DSA in X.509",
+          "note": "HashSLH-DSA is permitted here."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 excludes SLH-DSA.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 205 hash-based signature, used as pure SLH-DSA."
+    },
+    "SLH-DSA-SHA2-128f": {
+      "nist_category": 1,
+      "etsi_ades": {
+        "status": "not listed",
+        "note": "ETSI lists only the 192- and 256-bit SLH-DSA sets, so 128-bit is not listed.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9814,
+          "title": "SLH-DSA in CMS",
+          "note": "Pure SLH-DSA only."
+        },
+        {
+          "number": 9909,
+          "title": "SLH-DSA in X.509",
+          "note": "HashSLH-DSA is permitted here."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 excludes SLH-DSA.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 205 hash-based signature, used as pure SLH-DSA."
+    },
+    "SLH-DSA-SHAKE-128s": {
+      "nist_category": 1,
+      "etsi_ades": {
+        "status": "not listed",
+        "note": "ETSI lists only the 192- and 256-bit SLH-DSA sets, so 128-bit is not listed.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9814,
+          "title": "SLH-DSA in CMS",
+          "note": "Pure SLH-DSA only."
+        },
+        {
+          "number": 9909,
+          "title": "SLH-DSA in X.509",
+          "note": "HashSLH-DSA is permitted here."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 excludes SLH-DSA.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 205 hash-based signature, used as pure SLH-DSA."
+    },
+    "SLH-DSA-SHAKE-128f": {
+      "nist_category": 1,
+      "etsi_ades": {
+        "status": "not listed",
+        "note": "ETSI lists only the 192- and 256-bit SLH-DSA sets, so 128-bit is not listed.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9814,
+          "title": "SLH-DSA in CMS",
+          "note": "Pure SLH-DSA only."
+        },
+        {
+          "number": 9909,
+          "title": "SLH-DSA in X.509",
+          "note": "HashSLH-DSA is permitted here."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 excludes SLH-DSA.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 205 hash-based signature, used as pure SLH-DSA."
+    },
+    "SLH-DSA-SHA2-192f": {
+      "nist_category": 3,
+      "etsi_ades": {
+        "status": "recommended",
+        "note": "SLH-DSA is recommended; only the 192- and 256-bit sets are listed and only pure SLH-DSA in AdES.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9814,
+          "title": "SLH-DSA in CMS",
+          "note": "Pure SLH-DSA only."
+        },
+        {
+          "number": 9909,
+          "title": "SLH-DSA in X.509",
+          "note": "HashSLH-DSA is permitted here."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 excludes SLH-DSA.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 205 hash-based signature, used as pure SLH-DSA."
+    },
+    "SLH-DSA-SHA2-256s": {
+      "nist_category": 5,
+      "etsi_ades": {
+        "status": "recommended",
+        "note": "SLH-DSA is recommended; only the 192- and 256-bit sets are listed and only pure SLH-DSA in AdES.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9814,
+          "title": "SLH-DSA in CMS",
+          "note": "Pure SLH-DSA only."
+        },
+        {
+          "number": 9909,
+          "title": "SLH-DSA in X.509",
+          "note": "HashSLH-DSA is permitted here."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 excludes SLH-DSA.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 205 hash-based signature, used as pure SLH-DSA."
+    },
+    "SLH-DSA-SHA2-256f": {
+      "nist_category": 5,
+      "etsi_ades": {
+        "status": "recommended",
+        "note": "SLH-DSA is recommended; only the 192- and 256-bit sets are listed and only pure SLH-DSA in AdES.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9814,
+          "title": "SLH-DSA in CMS",
+          "note": "Pure SLH-DSA only."
+        },
+        {
+          "number": 9909,
+          "title": "SLH-DSA in X.509",
+          "note": "HashSLH-DSA is permitted here."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 excludes SLH-DSA.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "NIST FIPS 205 hash-based signature, used as pure SLH-DSA."
+    },
+    "HashSLH-DSA-SHA2-128f": {
+      "nist_category": 1,
+      "etsi_ades": {
+        "status": "excluded",
+        "note": "Only pure SLH-DSA may be used in CAdES, PAdES and XAdES; the 128-bit sets are also not listed.",
+        "source": "etsi-ts-119-312",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 9909,
+          "title": "SLH-DSA in X.509",
+          "note": "HashSLH-DSA is permitted here."
+        }
+      ],
+      "cnsa2": {
+        "fit": "no",
+        "note": "CNSA 2.0 excludes SLH-DSA.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "Experiment 2A only; RFC 9909 permits the hash variant in X.509 but ETSI AdES does not."
+    },
+    "Hybrid-ECDSA-P256+ML-DSA-44": {
+      "nist_category": 2,
+      "etsi_ades": {
+        "status": "not stated",
+        "note": "ETSI permits protocol-level hybrids (section 6.4) and names ECDSA P-256 or P-384 with ML-DSA-65; this ML-DSA-44 pairing is not stated.",
+        "source": "project-design",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 10073,
+          "title": "Composite ML-DSA in X.509",
+          "note": "Lists ML-DSA-44 with P-256 among 18 pairings; this scheme does not use that encoding."
+        }
+      ],
+      "cnsa2": {
+        "fit": "not stated",
+        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "Simplified hybrid: not an RFC 10073 encoding; protocol-level hybrid as ETSI section 6.4 allows."
+    },
+    "Composite-ML-DSA-65-ECDSA-P256": {
+      "nist_category": 3,
+      "etsi_ades": {
+        "status": "not stated",
+        "note": "ETSI names ECDSA P-256 with ML-DSA-65 as the AdES hybrid; the report states no status for this composite encoding.",
+        "source": "project-design",
+        "confidence": "primary"
+      },
+      "rfcs": [
+        {
+          "number": 10073,
+          "title": "Composite ML-DSA in X.509",
+          "note": "Defines 18 pairings; not SUF-CMA."
+        },
+        {
+          "number": 10082,
+          "title": "Composite ML-DSA in CMS",
+          "note": "Applies composites to CMS."
+        }
+      ],
+      "cnsa2": {
+        "fit": "not stated",
+        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "source": "cnsa2-vendor-summary",
+        "confidence": "secondary"
+      },
+      "note": "Pairing is in RFC 10073; the report does not state whether this encoding conforms to it, and composites are not SUF-CMA."
+    }
+  }
+}

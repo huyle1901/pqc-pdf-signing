@@ -85,3 +85,70 @@ def test_whynow_ir_8547_date_is_primary_and_details_are_secondary():
     assert "csrc.nist.gov" in by_confidence["primary"]["source"]["id_or_url_text"]
     assert by_confidence["primary"]["date"] == by_confidence["secondary"]["date"]
     assert "postquantum.com" in by_confidence["secondary"]["source"]["id_or_url_text"]
+
+
+STANDARDS = Path(web.__file__).parent / "static" / "standards.json"
+ETSI_STATUSES = {"recommended", "not listed", "excluded", "legacy", "not stated"}
+
+
+def _standards() -> dict:
+    return json.loads(STANDARDS.read_text(encoding="utf-8"))
+
+
+def _algs() -> dict:
+    return _standards()["algorithms"]
+
+
+def test_standards_cover_every_registry_algorithm_exactly():
+    from pqc_sign.algorithms import ALGORITHMS
+
+    algs = _algs()
+    assert set(algs) == {a.name for a in ALGORITHMS}
+    assert len(algs) == len(ALGORITHMS)
+    for a in ALGORITHMS:
+        assert algs[a.name]["nist_category"] == a.nist_level, a.name
+
+
+def test_standards_schema_sources_confidence():
+    data = _standards()
+    assert set(data) == {"sources", "algorithms"}
+    sources = {s["id"]: s for s in data["sources"]}
+    assert len(sources) == len(data["sources"])
+    for s in sources.values():
+        assert set(s) == {"id", "name", "url_text"}
+        assert all(v.strip() for v in s.values())
+    assert sources["cnsa2-vendor-summary"]["name"].lower().count("summary")
+    for name, e in data["algorithms"].items():
+        assert set(e) == {"nist_category", "etsi_ades", "rfcs", "cnsa2", "note"}, name
+        assert e["note"].strip()
+        assert set(e["etsi_ades"]) == {"status", "note", "source", "confidence"}
+        assert e["etsi_ades"]["status"] in ETSI_STATUSES
+        assert set(e["cnsa2"]) == {"fit", "note", "source", "confidence"}
+        assert e["cnsa2"]["fit"] in {"yes", "no", "not stated"}
+        for claim in (e["etsi_ades"], e["cnsa2"]):
+            assert claim["note"].strip()
+            assert claim["source"] in sources, (name, claim["source"])
+            assert claim["confidence"] in {"primary", "secondary"}
+            if claim["source"] == "cnsa2-vendor-summary":
+                assert claim["confidence"] == "secondary"
+        for r in e["rfcs"]:
+            assert set(r) == {"number", "title", "note"}
+            assert isinstance(r["number"], int) and r["title"].strip() and r["note"].strip()
+
+
+def test_standards_pinned_facts():
+    algs = _algs()
+    assert algs["SLH-DSA-SHA2-128s"]["etsi_ades"]["status"] == "not listed"
+    assert algs["SLH-DSA-SHA2-256f"]["etsi_ades"]["status"] == "recommended"
+    assert algs["HashSLH-DSA-SHA2-128f"]["etsi_ades"]["status"] == "excluded"
+    assert algs["RSA-2048"]["etsi_ades"]["status"] == "legacy"
+    assert algs["ECDSA-P256"]["etsi_ades"]["status"] == "not stated"
+    assert algs["ML-DSA-87"]["cnsa2"]["fit"] == "yes"
+    assert algs["ML-DSA-44"]["cnsa2"]["fit"] == "no"
+    for n in ("SLH-DSA-SHA2-192f", "SLH-DSA-SHAKE-128s", "HashSLH-DSA-SHA2-128f"):
+        assert algs[n]["cnsa2"]["fit"] == "no"
+    assert 10073 in {r["number"] for r in algs["Composite-ML-DSA-65-ECDSA-P256"]["rfcs"]}
+    assert {9881, 9882} <= {r["number"] for r in algs["ML-DSA-65"]["rfcs"]}
+    assert 9909 in {r["number"] for r in algs["HashSLH-DSA-SHA2-128f"]["rfcs"]}
+    assert "not an RFC 10073" in algs["Hybrid-ECDSA-P256+ML-DSA-44"]["note"]
+    assert "ETSI" in algs["Hybrid-ECDSA-P256+ML-DSA-44"]["note"]
