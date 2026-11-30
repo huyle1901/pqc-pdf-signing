@@ -22,7 +22,7 @@ from matplotlib.patches import Patch  # noqa: E402
 from matplotlib.ticker import FuncFormatter, MaxNLocator, NullFormatter  # noqa: E402
 
 from pqc_sign.algorithms import ALGORITHMS, FAMILY_COLORS  # noqa: E402
-from pqc_sign.csv_schema import SAMPLE_RUN_ID, read_csv  # noqa: E402
+from pqc_sign.csv_schema import is_sample_run_id, read_csv  # noqa: E402
 
 # --------------------------------------------------------------------------- style tokens
 
@@ -138,7 +138,7 @@ def _finish(fig, run_id: str, title: str, subtitle: str | None = None, handles=N
         fontsize=8,
         color=INK_2,
     )
-    if run_id == SAMPLE_RUN_ID:
+    if is_sample_run_id(run_id):
         fig.text(
             0.5,
             0.45,

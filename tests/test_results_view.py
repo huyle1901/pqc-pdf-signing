@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from _results_fixtures import ALGS, _filesize, _summary, make_run
 
-from pqc_sign import algorithms, plot_generator, results_view
+from pqc_sign import algorithms, csv_schema, plot_generator, results_view
 from pqc_sign.algorithms import core_algorithms
 from pqc_sign.csv_schema import write_csv
 from pqc_sign.rejection import EXPECTED_ITERATIONS
@@ -287,3 +287,29 @@ def test_signature_size_is_the_mean_not_truncated(tmp_path):
     assert (rsa["sig_bytes"], rsa["sig_bytes_min"], rsa["sig_bytes_max"]) == (70.6, 70, 72)
     fixed = data["size_speed"][1]
     assert fixed["sig_bytes"] == 301 and fixed["sig_bytes_min"] is None
+
+
+def test_sample_is_a_property_of_the_data_not_of_the_directory_name(tmp_path):
+    copy = tmp_path / "copy-of-sample"
+    shutil.copytree(SAMPLE, copy, ignore=shutil.ignore_patterns("figures"))
+    (copy / "env.json").write_text(json.dumps({"timestamp_utc": "2026-12-01T00:00:00Z"}))
+    make_run(tmp_path, "real", created="2026-11-01T01:00:00Z")
+    runs = {r["run_id"]: r for r in results_view.list_runs(tmp_path)}
+    assert runs["copy-of-sample"]["sample"] is True and runs["real"]["sample"] is False
+    # the sample sorts last whatever its date, and is never the default next to a real run
+    assert [r["run_id"] for r in results_view.list_runs(tmp_path)] == ["real", "copy-of-sample"]
+    assert results_view.load_run(tmp_path, None)["run"]["run_id"] == "real"
+    assert results_view.load_run(tmp_path, "copy-of-sample")["run"]["sample"] is True
+
+
+def test_real_data_in_a_directory_named_sample_is_not_flagged(tmp_path):
+    make_run(tmp_path, "sample")
+    (run,) = results_view.list_runs(tmp_path)
+    assert run["sample"] is False
+    assert results_view.load_run(tmp_path, None)["run"]["sample"] is False
+
+
+def test_sample_rule_is_shared_with_the_figures():
+    assert csv_schema.is_sample_run_id(csv_schema.SAMPLE_RUN_ID)
+    assert not csv_schema.is_sample_run_id("2026-11-11")
+    assert plot_generator.is_sample_run_id is csv_schema.is_sample_run_id

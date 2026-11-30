@@ -68,8 +68,9 @@ memory and OS from `env.json`. A run is complete when it has `env.json`, `exp1_s
 `exp1_mldsa_rejections.csv`, `exp2_filesize_impact.csv` and `exp3_pdf_bloat.csv`; an incomplete run
 is listed, and when no real run is complete it is the default; the header names the missing files,
 while the charts that need them say "No data: <file> is not in this run". Algorithms with no row in `exp1_summary.csv` are
-listed as "Not in this run". The **SAMPLE DATA** banner shows whenever the selected run is the
-committed `results/sample/` (fake values, layout only); a real run never carries it. Set
+listed as "Not in this run". The **SAMPLE DATA** banner shows whenever the selected run's CSV rows
+carry the sample run id `SAMPLE-FAKE`, wherever the directory is (the committed `results/sample/`
+holds fake values for layout only); a real run never carries it. Set
 `PQC_RESULTS_DIR` to read results from another directory (default: `results/` of the checkout).
 `GET /api/results/runs` lists the runs; `GET /api/results?run=<id>` returns 404 for an unknown run
 and 422, naming the file, for a malformed CSV. Family colours are the same palette as the figures

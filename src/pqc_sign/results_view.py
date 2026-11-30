@@ -3,8 +3,9 @@
 Every number comes from the run's CSV files. The only computation is limited to medians, means,
 counts, the per-row hashing share of exp2 (median of t_hash / t_total) and the geometric model
 curve of the ML-DSA rejection-sampling loop. A run directory that holds the committed FAKE
-sample is flagged ``sample`` and is only the default when no real run exists. Empty CSV cells
-become ``None`` so the payload is always valid JSON.
+sample is flagged ``sample`` and is only the default when no real run exists. "Sample" is a
+property of the data (a CSV row with ``csv_schema.SAMPLE_RUN_ID``), never of the directory
+name. Empty CSV cells become ``None`` so the payload is always valid JSON.
 
 Completeness rule (one place: ``REQUIRED_FILES``): a run is complete when none of those files is
 missing. ``env.json`` is not required for the committed sample, which has none. Missing files are
@@ -25,10 +26,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from pqc_sign.algorithms import ALGORITHMS, FAMILY_COLORS, core_algorithms
-from pqc_sign.csv_schema import read_csv
+from pqc_sign.csv_schema import first_run_id, is_sample_run_id, read_csv
 from pqc_sign.rejection import EXPECTED_ITERATIONS
 
-SAMPLE_DIR = "sample"
 # Files that make a run complete: env.json plus the CSVs behind every dashboard view.
 REQUIRED_FILES = (
     "env.json",
@@ -57,8 +57,15 @@ def _env(run_dir: Path) -> dict | None:
         return None
 
 
+def _is_sample(run_dir: Path) -> bool:
+    """A run is the FAKE sample when its CSV rows carry the sample run id (not by its name)."""
+    return any(
+        is_sample_run_id(first_run_id(run_dir / n)) for n in REQUIRED_FILES if n.endswith(".csv")
+    )
+
+
 def _entry(run_dir: Path) -> dict | None:
-    sample = run_dir.name == SAMPLE_DIR
+    sample = _is_sample(run_dir)
     env = _env(run_dir)
     if env is None and not sample:
         return None
@@ -80,7 +87,7 @@ def _entry(run_dir: Path) -> dict | None:
 
 
 def list_runs(results_dir: Path) -> list[dict]:
-    """Runs found under ``results_dir``, newest first (the sample, which has no date, last)."""
+    """Runs found under ``results_dir``, newest first (samples last)."""
     results_dir = Path(results_dir)
     if not results_dir.is_dir():
         return []
@@ -90,7 +97,9 @@ def list_runs(results_dir: Path) -> list[dict]:
         for d in results_dir.iterdir()
         if d.is_dir() and not d.is_symlink() and d.resolve().parent == root and (e := _entry(d))
     ]
-    return sorted(entries, key=lambda e: (e["created"] or "", e["run_id"]), reverse=True)
+    return sorted(
+        entries, key=lambda e: (not e["sample"], e["created"] or "", e["run_id"]), reverse=True
+    )
 
 
 def _pick(runs: list[dict], run_id: str | None) -> dict:

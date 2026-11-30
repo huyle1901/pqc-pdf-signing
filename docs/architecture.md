@@ -116,8 +116,9 @@ layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab
 `GET /api/results?run=<id>`; `web/app.py` only maps errors. Contract:
 
 - **Runs.** `list_runs` lists subdirectories with a readable `env.json` (symlinks and anything
-  that resolves outside the results directory are skipped), newest first; the directory named
-  `sample` is listed without `env.json`, flagged `sample`, and sorts last. A run is `complete`
+  that resolves outside the results directory are skipped), newest first; a run
+  whose CSV rows carry `csv_schema.SAMPLE_RUN_ID` (the committed `results/sample/`, or a copy of
+  it, whatever its name) is flagged `sample`, may lack `env.json`, and sorts last. A run is `complete`
   when none of `REQUIRED_FILES` is missing; `missing_files` is reported in the list and the
   payload. The default run is the newest complete real run, else the newest real run
   (incomplete), else the sample; an incomplete run loads with empty sections for the CSVs it

@@ -202,6 +202,21 @@ def test_sample_banner_when_only_sample(results_server, browser, tmp_path):
     page.close()
 
 
+def test_renamed_sample_copy_with_env_json_still_shows_the_banner(
+    results_server, browser, tmp_path
+):
+    shutil.copytree(SAMPLE, tmp_path / "my-copy", ignore=shutil.ignore_patterns("figures"))
+    (tmp_path / "my-copy" / "env.json").write_text(
+        json.dumps({"timestamp_utc": "2026-12-01T00:00:00Z", "profile": {"name": "full"}})
+    )
+    page, errors, foreign = _open(browser, results_server(tmp_path))
+    assert page.locator("#view-results").get_attribute("data-run") == "my-copy"
+    assert "SAMPLE DATA — not measurements" in page.inner_text("#results-sample")
+    assert "SAMPLE DATA" in page.inner_text("#chart-size-speed .chart-sample")
+    assert errors == [] and foreign == []
+    page.close()
+
+
 def test_run_picker_switches_data(results_server, browser, tmp_path):
     make_run(tmp_path, "run-new", created="2026-11-12T01:00:00Z")
     make_run(
