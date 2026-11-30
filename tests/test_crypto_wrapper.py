@@ -182,6 +182,14 @@ def test_tampered_public_key_file_rejected(tmp_path):
         load_public_key(p)
 
 
+def test_key_file_naming_an_unknown_algorithm_rejected_with_a_value_error(tmp_path):
+    p = tmp_path / "a.pub.json"
+    save_public_key(p, "ML-DSA-44", b"\x01" * 1312)
+    p.write_text(p.read_text().replace('"ML-DSA-44"', '"NOPE-1"'))
+    with pytest.raises(ValueError, match="NOPE-1"):
+        load_public_key(p)
+
+
 def test_save_keypair_files_and_mode(tmp_path):
     with UnifiedSigner("ECDSA-P256") as s:
         kp = s.generate_keypair()
@@ -215,3 +223,8 @@ def test_generate_native_loads_a_usable_key_without_serialising(name):
         assert sig
         kp = s.generate_keypair()  # serialised pair still available afterwards
         assert s.verify(MSG, s.sign(MSG), kp.public_key)
+
+
+def test_signer_name_is_the_registry_name():
+    with UnifiedSigner("ML-DSA-44") as s:
+        assert s.name == "ML-DSA-44"

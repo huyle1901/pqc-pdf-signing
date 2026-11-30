@@ -32,7 +32,7 @@ Used for: distribution checks, computing any other statistic you need.
 |---|---|---|---|
 | `run_id` | string | – | Benchmark run identifier (result directory name) |
 | `algorithm` | string | – | Algorithm name |
-| `family` | string | – | `classical`, `ml-dsa`, `slh-dsa`, `hybrid` |
+| `family` | string | – | `classical`, `ml-dsa`, `slh-dsa`, `hybrid` (both `Hybrid-ECDSA-P256+ML-DSA-44`, a simplified non-RFC encoding, and `Composite-ML-DSA-65-ECDSA-P256`, RFC 10073) |
 | `nist_level` | integer | – | NIST security level (empty for RSA/ECDSA) |
 | `operation` | string | – | `keygen`, `sign`, `verify` |
 | `iteration` | integer | – | Measurement index (from 0, warm-up runs excluded) |

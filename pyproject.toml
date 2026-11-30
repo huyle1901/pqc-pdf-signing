@@ -22,8 +22,10 @@ pqc-pdf = "pqc_sign.cli:main"
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
+    "hypothesis>=6.170.24",
     "playwright>=1.65.0",
     "pytest>=8",
+    "pytest-cov>=7.1.0",
     "ruff>=0.6",
 ]
 

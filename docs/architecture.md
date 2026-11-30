@@ -8,8 +8,9 @@ VS Code, or paste into <https://mermaid.live>).
 ```mermaid
 flowchart LR
     subgraph core["pqc_sign (Python 3.12)"]
-        ALG["algorithms.py<br/>registry: 16 algorithms,<br/>NIST category, digest"]
+        ALG["algorithms.py<br/>registry: 17 algorithms,<br/>NIST category, digest"]
         CW["crypto_wrapper.py<br/>UnifiedSigner"]
+        BE["backends/<br/>classical · oqs · hybrid · composite"]
         PS["pdf_signer.py<br/>sign / verify / tamper / forge"]
         BR["benchmark_runner.py<br/>experiments 1–3"]
         PG["plot_generator.py<br/>figures"]
@@ -23,8 +24,9 @@ flowchart LR
     PYPDF["pypdf<br/>incremental update"]
 
     ALG --> CW
-    CW -->|"liboqs-python<br/>(via oqs_loader)"| OQS
-    CW --> CRY
+    CW --> BE
+    BE -->|"liboqs-python<br/>(via oqs_loader)"| OQS
+    BE --> CRY
     CW --> PS
     PS --> PYPDF
     CW --> BR
@@ -40,12 +42,54 @@ flowchart LR
 
 | Module | Responsibility |
 |---|---|
-| `crypto_wrapper.py` | `UnifiedSigner`: one keygen/sign/verify interface over RSA-PSS, ECDSA (cryptography) and ML-DSA / SLH-DSA / HashSLH-DSA (liboqs), plus the simplified composite hybrid ECDSA-P256 + ML-DSA-44. Keeps the secret key loaded so `sign()` measures signing only; caches parsed public keys so `verify()` excludes parsing. Key files with fingerprints. |
+| `crypto_wrapper.py` | `UnifiedSigner`: one keygen/sign/verify interface over RSA-PSS, ECDSA (cryptography) and ML-DSA / SLH-DSA / HashSLH-DSA (liboqs), plus the simplified hybrid ECDSA-P256 + ML-DSA-44 (non-RFC encoding) and the RFC 10073 composite ML-DSA-65 + ECDSA-P256 (verified against the RFC test vector). Keeps the secret key loaded so `sign()` measures signing only; caches parsed public keys so `verify()` excludes parsing. Key files with fingerprints. |
+| `backends/` | One backend per family (`classical`, `oqs`, `hybrid`, `composite`) behind the `Backend` protocol in `base.py`. Each backend splits `well_formed` (structure and exact lengths) from `verify_unchecked` (cryptography only). |
 | `pdf_signer.py` | ByteRange-style PDF signing via an incremental update; verification against trusted keys with five statuses; tamper and attacker re-sign simulations. |
 | `benchmark_runner.py` | The three experiments; writes the seven CSVs and `env.json`. |
 | `plot_generator.py` | Slide-ready figures (PNG 300 dpi + SVG) from a results directory. |
 | `oqs_loader.py` | Pins liboqs to the repository's own source build (blocks liboqs-python's auto-install). |
 | `web/` | Offline demo UI (`pqc-pdf ui`). |
+
+### Validation boundary
+
+`UnifiedSigner.verify` is the only place that calls a backend for verification, and it always
+runs `well_formed(signature, public_key)` first. Post-quantum backends require the exact
+signature and public-key length of the parameter set, so a truncated or padded signature is
+rejected before it reaches liboqs. `verify_unchecked` runs only after `well_formed` returned
+`True`; `UnifiedSigner.verify` is also the single site that maps any remaining library
+exception to `False`, so verification never raises.
+
+This matters because of liboqs 0.16.0 advisory GHSA-4v62-6gqr-8xw7 (2026-11-25): SLH-DSA
+verification reads out of bounds when the signature is too short. It is fixed upstream in
+liboqs 0.17.0 (not yet released). The project keeps liboqs pinned at 0.16.0 (the version is part
+of the experiment) and blocks the issue at its own layer with the exact-length checks.
+
+### Two hybrid schemes
+
+- **Simplified hybrid** `Hybrid-ECDSA-P256+ML-DSA-44`: both components sign `HYBRID_LABEL + message`;
+  key and signature are `pack_parts` (u32 length-prefixed). Not an RFC encoding.
+- **RFC 10073 composite** `Composite-ML-DSA-65-ECDSA-P256` (`id-MLDSA65-ECDSA-P256-SHA512`,
+  OID 1.3.6.1.5.5.7.6.45): both components sign `M' = Prefix || Label || len(ctx) || ctx ||
+  SHA-512(M)` with `Prefix = "CompositeAlgorithmSignatures2025"` and
+  `Label = "COMPSIG-MLDSA65-ECDSA-P256-SHA512"`; ML-DSA-65 uses the Label as its context string and
+  ECDSA uses SHA-256. Public key = ML-DSA pk (1952 B) || uncompressed P-256 point (65 B);
+  signature = ML-DSA sig (3309 B) || ECDSA DER signature. The secret key is an internal
+  `pack_parts` format, not the RFC seed encoding (liboqs has no seeded ML-DSA keygen).
+
+The composite sits next to the simplified hybrid instead of replacing it: the hybrid is the
+design's original, smaller scheme, while the composite shows interoperability with the
+standardized encoding. Both verify only if both components verify.
+
+### Conformance testing
+
+| Layer | Test | What it establishes |
+|---|---|---|
+| NIST ACVP | `tests/test_acvp.py`, fixtures `tests/vectors/acvp_*_sigver.json.gz` (from `scripts/extract_acvp_vectors.py`) | ML-DSA and SLH-DSA sigVer vectors give the expected verdict; vectors the length layer rejects are pinned. |
+| RFC 10073 | `tests/test_composite.py`, fixture `tests/vectors/rfc10073_mldsa65_ecdsa_p256.json` (from `scripts/extract_rfc10073_vector.py`) | The Appendix E vector verifies; signing is covered by round trips. |
+| Backends | `tests/test_backends.py` | `well_formed` / `verify_unchecked` contract per backend. |
+| Fuzzing | `tests/test_fuzz.py` (Hypothesis; profiles `dev` and `ci`, selected with `HYPOTHESIS_PROFILE`) | Verification and parsers never raise on arbitrary bytes. |
+| Integration | `tests/integration/test_flows.py` | Sign, verify, tamper and re-sign flows across algorithms. |
+| Coverage gate | CI runs `pytest --cov=pqc_sign --cov-fail-under=95` | Line coverage of `pqc_sign` stays at or above 95%. |
 
 ## 3.1.2 PDF signing model
 

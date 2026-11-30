@@ -127,7 +127,7 @@ def test_full_story(server, browser):
     page.get_by_role("button", name="Compare algorithms").click()
     _click(page, "Run comparison")
     rows = page.locator("#compare-table tbody tr")
-    assert rows.count() == 15
+    assert rows.count() == 16
     assert "49,856 B" in page.inner_text("#compare-table")
 
     assert console_errors == []

@@ -2,7 +2,7 @@
 
 Mini project for the course *New Trends in IT* (MSc Computer Science, HCMUT). The code consists of:
 
-- `crypto_wrapper` — a unified signing interface for RSA, ECDSA, ML-DSA (FIPS 204), SLH-DSA (FIPS 205) and the hybrid ECDSA-P256 + ML-DSA-44.
+- `crypto_wrapper` — a unified signing interface (17 algorithms) for RSA, ECDSA, ML-DSA (FIPS 204), SLH-DSA (FIPS 205), the simplified hybrid ECDSA-P256 + ML-DSA-44 (non-RFC encoding) and the RFC 10073 composite ML-DSA-65 + ECDSA-P256.
 - `pdf_signer` — ByteRange-style PDF signing/verification (incremental update), verification against a trusted key, tamper/attack demo.
 - `benchmark_runner` — 3 experiments, CSV output.
 - `plot_generator` — figures from the CSVs.
@@ -30,7 +30,7 @@ uv run pytest -q
 uv run pqc-pdf ui            # opens http://127.0.0.1:8765/ — fully offline
 ```
 
-Six steps: create (or upload) a contract → generate Alice's key (any of the 16 algorithms;
+Six steps: create (or upload) a contract → generate Alice's key (any of the 17 algorithms;
 a notary CA certifies it) → sign → Bob, who trusts only the CA, verifies (`VALID`, signer
 "Alice") → Mallory changes 1,000,000 to 9,000,000 (`INVALID SIGNATURE`, the changed amount is
 highlighted) → Mallory re-signs with her own key (`UNTRUSTED SIGNER`: no certificate). Every
@@ -83,7 +83,7 @@ Each run writes `results/<YYYYMMDD-HHMMSS>-<machine>/` with seven CSVs (see
 
 | Experiment | What it measures | CSV |
 |---|---|---|
-| 1 | Key generation / signing / verification time and key & signature sizes for 15 algorithms; ML-DSA signing-time distribution (5,000 samples each); ML-DSA rejection-sampling iterations per signature vs FIPS 204 (2,000 each) | `exp1_*.csv` |
+| 1 | Key generation / signing / verification time and key & signature sizes for 16 algorithms; ML-DSA signing-time distribution (5,000 samples each); ML-DSA rejection-sampling iterations per signature vs FIPS 204 (2,000 each) | `exp1_*.csv` |
 | 2 | 100 KB / 5 MB / 50 MB documents: pure vs application pre-hash vs HashSLH-DSA, peak memory; SLH-DSA SHA-2 vs SHAKE | `exp2_*.csv` |
 | 3 | PDF size increase after signing, Base64 vs binary signature storage | `exp3_pdf_bloat.csv` |
 
@@ -107,7 +107,19 @@ every push to `main`.
 ```bash
 uv run pytest -q                       # unit + API + end-to-end UI tests
 uv run playwright install chromium     # once, for the end-to-end UI tests (skipped otherwise)
+HYPOTHESIS_PROFILE=ci uv run pytest -q --cov=pqc_sign   # CI settings: deterministic fuzz examples + coverage
 ```
+
+Beyond unit tests, the suite checks conformance and robustness: NIST ACVP sigVer vectors for
+ML-DSA and SLH-DSA (`tests/test_acvp.py`), the RFC 10073 Appendix E test vector for the
+composite (`tests/test_composite.py`), property-based fuzzing with Hypothesis
+(`tests/test_fuzz.py`) and integration flows (`tests/integration/`). CI fails below 95% line
+coverage of `pqc_sign`.
+
+**Security note.** liboqs 0.16.0 is affected by advisory GHSA-4v62-6gqr-8xw7 (2026-11-25): SLH-DSA
+verification reads out of bounds on a too-short signature. It is fixed in liboqs 0.17.0, which is
+not yet released. liboqs stays pinned at 0.16.0 because the version is part of the experiment;
+this project rejects malformed signatures with exact-length checks before calling liboqs.
 
 ## Documentation
 

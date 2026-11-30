@@ -23,8 +23,20 @@ class AlgorithmSpec:
     core: bool = True
 
     @property
+    def kind(self) -> Literal["classical", "liboqs", "hybrid", "composite"]:
+        if self.backend_id.startswith("composite:"):
+            return "composite"
+        if self.family == "classical":
+            return "classical"
+        if self.family == "hybrid":
+            return "hybrid"
+        if self.family in ("ml-dsa", "slh-dsa"):
+            return "liboqs"
+        raise ValueError(f"unknown algorithm family {self.family!r}")
+
+    @property
     def is_liboqs(self) -> bool:
-        return self.family in ("ml-dsa", "slh-dsa")
+        return self.kind == "liboqs"
 
 
 A = AlgorithmSpec
@@ -52,6 +64,13 @@ ALGORITHMS: tuple[AlgorithmSpec, ...] = (
         core=False,
     ),
     A("Hybrid-ECDSA-P256+ML-DSA-44", "hybrid", "ecdsa-p256-sha256+ML-DSA-44", 2, "sha256"),
+    A(
+        "Composite-ML-DSA-65-ECDSA-P256",
+        "hybrid",
+        "composite:ML-DSA-65+ecdsa-p256-sha256",
+        3,
+        "sha384",
+    ),
 )
 del A
 
@@ -71,5 +90,9 @@ def core_algorithms() -> tuple[AlgorithmSpec, ...]:
 
 def liboqs_ids() -> set[str]:
     ids = {a.backend_id for a in ALGORITHMS if a.is_liboqs}
-    ids |= {a.backend_id.split("+")[1] for a in ALGORITHMS if a.family == "hybrid"}
+    for a in ALGORITHMS:
+        if a.kind == "hybrid":
+            ids.add(a.backend_id.split("+")[1])
+        elif a.kind == "composite":
+            ids.add(a.backend_id.removeprefix("composite:").split("+")[0])
     return ids

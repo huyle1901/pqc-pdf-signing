@@ -40,7 +40,9 @@ jobs:
         run: uv run playwright install --with-deps chromium
 
       - name: Tests
-        run: uv run pytest -q
+        run: uv run pytest -q --cov=pqc_sign --cov-report=term-missing --cov-fail-under=95
+        env:
+          HYPOTHESIS_PROFILE: ci
 
       - name: Benchmark smoke run (quick profile)
         run: uv run pqc-pdf bench --profile quick --out /tmp/results
