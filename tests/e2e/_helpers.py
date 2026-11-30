@@ -41,3 +41,35 @@ def watch(page) -> tuple[list[str], list[str]]:
         ),
     )
     return console_errors, foreign_requests
+
+
+HOLD_FETCH_JS = """() => {
+    const original = window.fetch;
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    window.__heldCount = 0;
+    window.__releaseFetch = release;
+    window.fetch = (...args) => {
+        window.__heldCount += 1;
+        return gate.then(() => original(...args));
+    };
+}"""
+
+
+def hold_fetch(page) -> None:
+    """Park every API call of the page until `release_fetch` is called.
+
+    The request stays pending for exactly as long as the test wants, so a busy-state check
+    needs no timing assumption: the request is provably in flight. After the release the
+    page's fetch passes straight through.
+    """
+    page.evaluate(HOLD_FETCH_JS)
+
+
+def wait_held(page) -> None:
+    """Wait until the page has issued (and the gate is holding) at least one request."""
+    page.wait_for_function("window.__heldCount > 0")
+
+
+def release_fetch(page) -> None:
+    page.evaluate("window.__releaseFetch()")
