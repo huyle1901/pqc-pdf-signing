@@ -136,7 +136,9 @@ def test_results_charts_match_api(server, browser):
         assert float(m["model"]) == pytest.approx(r["model_expected_count"])
     for i, s in enumerate(sets.values()):
         head = panels.nth(i).inner_text()
-        assert f"mean {s['mean']:.2f} vs FIPS 204 expected {s['expected']:g}" in head
+        mean = page.evaluate("v => v.toFixed(2)", s["mean"])  # the page's own rounding
+        expected = page.evaluate("v => fmtNum(v, 4)", s["expected"])
+        assert f"mean {mean} vs FIPS 204 expected {expected}" in head
     assert sets[next(iter(sets))]["model"] in page.inner_text("#chart-rejections")
     assert len(_table_labels(page, "rejections")) == len(marks)
     first_alg, first_set = next(iter(sets.items()))

@@ -23,12 +23,9 @@ PANELS = {
 }
 
 
-def _fmt_ms(ms: float) -> str:  # mirrors fmtMs in common.js
-    if ms < 1:
-        return f"{ms:.3f} ms"
-    if ms < 100:
-        return f"{ms:.2f} ms"
-    return f"{round(ms):,} ms"
+def _fmt_ms(page, ms: float) -> str:
+    """The page's own fmtMs (common.js), so rounding is never re-implemented in Python."""
+    return page.evaluate("v => fmtMs(v)", ms)
 
 
 def _lab_idle(page, panel: str) -> None:
@@ -158,7 +155,7 @@ def test_slhdsa_lab_path_and_flip(server, browser):
     assert page.locator("#slhdsa-result svg .hpath").count() == 1
     assert page.locator("#slhdsa-result .bytebar .seg").count() == len(data["layout"])
     side = page.inner_text("#slhdsa-result .slh-side")
-    assert _fmt_ms(data["sign_ms"]) in side
+    assert _fmt_ms(page, data["sign_ms"]) in side
     assert f"{int(data['idx_tree']):,}" in side
 
     # flip one byte in layer 5: exactly that layer is marked, the verdict turns invalid
