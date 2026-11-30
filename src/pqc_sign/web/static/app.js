@@ -121,6 +121,59 @@ const actions = {
   },
 };
 
+// Which step owns each story action (errors are shown under that step).
+const ACTION_STEP = {
+  contract: "contract",
+  keygen: "key",
+  sign: "sign",
+  verify: "verify",
+  tamper: "tamper",
+  forge: "forge",
+  shadow: "scenes",
+  fault: "scenes",
+};
+
+// Story steps in order, with the action the keyboard runs for each.
+const STEP_ORDER = [
+  ["contract", "contract"],
+  ["key", "keygen"],
+  ["sign", "sign"],
+  ["verify", "verify"],
+  ["tamper", "tamper"],
+  ["forge", "forge"],
+  ["scenes", "shadow"],
+];
+
+// The one entry point for story actions: buttons and keyboard shortcuts both call it.
+function runAction(name) {
+  return run(ACTION_STEP[name], actions[name]);
+}
+
+// The action of the first enabled, unfinished step (the step marked current), or null.
+function nextStoryAction() {
+  const st = ui.state;
+  if (ui.busy || !st) return null;
+  for (const [step, action] of STEP_ORDER) {
+    const s = stepState(step, st);
+    if (!s.enabled || s.done) continue;
+    const button = $(`[data-action="${action}"]`);
+    return sceneAvailable(button, st) ? action : null;
+  }
+  return null;
+}
+
+// Document roles in tab order; the shortcuts 1-5 and the arrow keys walk this list.
+const DOC_ORDER = ["original", "signed", "tampered", "forged", "shadowed"];
+
+function docAvailable(role) {
+  return !ui.busy && Boolean(ui.state && ui.state.documents[role]);
+}
+
+function showDocument(role) {
+  ui.currentDoc = role;
+  render();
+}
+
 async function upload(file) {
   await run("contract", async () => {
     const form = new FormData();
@@ -561,8 +614,7 @@ function fillAlgorithms() {
 async function init() {
   switchView(viewFromHash());
   for (const b of $$("[data-action]")) {
-    const step = b.closest(".step").dataset.step;
-    b.addEventListener("click", () => run(step, actions[b.dataset.action]));
+    b.addEventListener("click", () => runAction(b.dataset.action));
   }
   $("#upload").addEventListener("change", (e) => {
     const file = e.target.files[0];
@@ -572,10 +624,7 @@ async function init() {
   $("#load-sample").addEventListener("click", () => loadSample($("#sample").value));
   $("#reset").addEventListener("click", reset);
   for (const tab of $$(".doc-tabs [role=tab]")) {
-    tab.addEventListener("click", () => {
-      ui.currentDoc = tab.dataset.doc;
-      render();
-    });
+    tab.addEventListener("click", () => showDocument(tab.dataset.doc));
   }
   for (const b of $$(".view-tab")) b.addEventListener("click", () => goToView(b.dataset.view));
   for (const b of $$(".doc-mode button")) {

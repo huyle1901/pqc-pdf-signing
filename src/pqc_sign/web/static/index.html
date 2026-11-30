@@ -26,6 +26,8 @@
       <button type="button" class="view-tab" data-view="demo" aria-pressed="false">Live demo</button>
       <button type="button" class="view-tab" data-view="compare" aria-pressed="false">Compare algorithms</button>
       <button type="button" class="view-tab" data-view="inside" aria-pressed="false">Inside the algorithm</button>
+      <button type="button" class="quiet" id="stage-toggle" aria-pressed="false">Stage</button>
+      <button type="button" class="quiet" id="shortcuts-button" aria-haspopup="dialog">Shortcuts</button>
       <button type="button" class="quiet" id="reset">Start over</button>
     </nav>
   </header>
@@ -150,9 +152,12 @@
         <button type="button" role="tab" data-doc="forged" aria-selected="false" disabled>Forged<span class="tab-long"> by Mallory</span></button>
         <button type="button" role="tab" data-doc="shadowed" aria-selected="false" disabled>Shadow<span class="tab-long"> update</span></button>
       </div>
+      <div class="doc-tools">
+      <button type="button" class="quiet report-toggle" id="report-toggle" aria-expanded="false" aria-controls="report">Show report</button>
       <div class="doc-mode" role="group" aria-label="Preview">
         <button type="button" data-mode="text" aria-pressed="true">Page text</button>
         <button type="button" data-mode="pdf" aria-pressed="false">PDF file</button>
+      </div>
       </div>
       </div>
       <div class="paper-wrap">
@@ -171,7 +176,7 @@
       <p class="doc-meta" id="doc-meta"></p>
     </section>
 
-    <aside class="report" aria-label="Signature report">
+    <aside class="report" id="report" aria-label="Signature report">
       <h2>Signature report</h2>
       <div id="report-empty" class="report-empty">
         <p>Results of each step appear here: sizes, timings and fingerprints.</p>
@@ -308,9 +313,20 @@
     </section>
   </main>
 
+  <p class="toast" id="toast" role="status" hidden></p>
+
+  <dialog id="shortcuts" aria-labelledby="shortcuts-title">
+    <div class="dialog-head">
+      <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+      <button type="button" class="primary" id="shortcuts-close">Close</button>
+    </div>
+    <div id="shortcuts-body"></div>
+  </dialog>
+
   <script src="/static/common.js"></script>
   <script src="/static/lab.js"></script>
   <script src="/static/whynow.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/keys.js"></script>
 </body>
 </html>
