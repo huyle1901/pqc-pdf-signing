@@ -21,6 +21,7 @@ pqc-pdf = "pqc_sign.cli:main"
 
 [dependency-groups]
 dev = [
+    "axe-playwright-python>=0.1.9",
     "httpx>=0.28.1",
     "hypothesis>=6.170.24",
     "playwright>=1.65.0",

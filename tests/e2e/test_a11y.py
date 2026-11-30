@@ -1,12 +1,20 @@
-"""Accessibility checks of the demo UI: keyboard reach of every control and the report drawer."""
+"""Accessibility checks of the demo UI: an axe-core audit of every view, keyboard reach of the
+controls, and the verdict motion under reduced motion.
+
+axe-core is bundled with axe-playwright-python and injected into the page, so the audit runs
+offline (the test asserts that no request leaves the local server).
+"""
 
 from __future__ import annotations
 
 import pytest
 
-from ._helpers import idle, open_demo
+from ._helpers import click, idle, open_demo, watch
 
 pytest.importorskip("playwright.sync_api")
+axe_sync = pytest.importorskip("axe_playwright_python.sync_playwright")
+
+BLOCKING = {"serious", "critical"}
 
 
 def _page(browser, server, size=(1280, 720), **kwargs):
@@ -73,3 +81,133 @@ def test_report_drawer_can_be_closed_in_stage(server, browser):
     assert page.evaluate("document.activeElement.id") == "report-toggle"
     page.keyboard.press("s")
     page.close()
+
+
+def _settle(page) -> None:
+    """Wait until no CSS animation runs (axe measures colours, which fade-ins would distort)."""
+    page.wait_for_function(
+        "document.getAnimations().every(a => a.playState !== 'running')", timeout=10_000
+    )
+
+
+def _lab_idle(page, panel: str) -> None:
+    page.wait_for_function(
+        f"document.getElementById('{panel}').getAttribute('aria-busy') === 'false'"
+    )
+
+
+def _to_valid(page, server) -> None:
+    _signed(page, server)
+    page.goto(server + "#demo")
+    page.wait_for_load_state("networkidle")
+    page.get_by_role("tab", name="Signed").click()
+    click(page, "Verify as Bob")
+    page.wait_for_function("document.querySelector('#seal-label').textContent === 'VALID'")
+
+
+def _inside_tab(page, server, tab: str) -> None:
+    _signed(page, server)
+    page.goto(server + "#inside")
+    page.wait_for_load_state("networkidle")
+    if tab == "mldsa":
+        page.get_by_role("button", name="Sign with the reference implementation").click()
+        _lab_idle(page, "panel-mldsa")
+    elif tab == "slhdsa":
+        page.get_by_role("tab", name="SLH-DSA lab").click()
+        page.select_option("#slhdsa-flip", "layer:0")  # the fault styling is audited too
+        page.get_by_role("button", name="Sign with liboqs and trace").click()
+        _lab_idle(page, "panel-slhdsa")
+    else:
+        page.get_by_role("tab", name="PDF anatomy").click()
+        _lab_idle(page, "panel-anatomy")
+        page.wait_for_selector("#anatomy-result .bytebar")
+
+
+def _prepare(page, server, view: str) -> None:
+    if view == "whynow":
+        page.goto(server)
+        page.wait_for_load_state("networkidle")
+        page.wait_for_selector("#view-whynow .tl-entry")
+    elif view == "demo-valid":
+        _to_valid(page, server)
+    elif view == "compare":
+        _signed(page, server)
+        page.goto(server + "#compare")
+        page.wait_for_load_state("networkidle")
+        click(page, "Run comparison")
+        page.wait_for_selector("#compare-table tbody tr")
+    elif view.startswith("inside-"):
+        _inside_tab(page, server, view.removeprefix("inside-"))
+    elif view == "stage":
+        _to_valid(page, server)
+        page.keyboard.press("s")
+        page.get_by_role("button", name="Show report").click()
+    _settle(page)
+
+
+VIEWS = [
+    "whynow",
+    "demo-valid",
+    "compare",
+    "inside-mldsa",
+    "inside-slhdsa",
+    "inside-anatomy",
+    "stage",
+]
+
+
+@pytest.mark.parametrize("view", VIEWS)
+def test_axe_no_serious_violations(server, browser, view):
+    page = _page(browser, server)
+    errors, foreign = watch(page)
+    _prepare(page, server, view)
+    results = axe_sync.Axe().run(page)
+    blocking = [v for v in results.response["violations"] if v["impact"] in BLOCKING]
+    assert not blocking, results.generate_report()
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_single_main_landmark(server, browser):
+    page = _page(browser, server)
+    page.goto(server)
+    page.wait_for_load_state("networkidle")
+    assert page.locator("main").count() == 1
+    for view in ("whynow", "demo", "compare", "inside"):
+        section = page.locator(f"main > #view-{view}")
+        assert section.count() == 1
+        assert section.get_attribute("aria-label") or section.get_attribute("aria-labelledby")
+    page.close()
+
+
+def _motion(page) -> dict:
+    """Computed animation of the seal and each check while the verdict motion class is set."""
+    return page.evaluate(
+        """() => {
+          document.querySelector('#view-demo').classList.add('stamp');
+          const name = (n) => getComputedStyle(n).animationName;
+          return {seal: name(document.querySelector('#seal')),
+                  checks: [...document.querySelectorAll('#verify-checks li')].map(name)};
+        }"""
+    )
+
+
+def test_verdict_motion_respects_reduced_motion(server, browser):
+    page = _page(browser, server)
+    _to_valid(page, server)
+    # Verifying sets the motion class on the demo view, and removes it once the motion is over.
+    page.wait_for_function("!document.querySelector('#view-demo').classList.contains('stamp')")
+    click(page, "Verify as Bob")
+    page.wait_for_function("document.querySelector('#view-demo').classList.contains('stamp')")
+    page.wait_for_function("!document.querySelector('#view-demo').classList.contains('stamp')")
+    moving = _motion(page)
+    assert moving["seal"] == "stamp"
+    assert moving["checks"] == ["check-in"] * 3
+    page.close()
+
+    still = _page(browser, server, reduced_motion="reduce")
+    _to_valid(still, server)
+    motion = _motion(still)
+    assert motion["seal"] == "none"
+    assert motion["checks"] == ["none"] * 3
+    still.close()

@@ -393,13 +393,21 @@ function renderSeal(st) {
   $("#seal-sub").textContent = v.algorithm ? `${STATUS_SUB[v.status]} · ${v.algorithm}` : STATUS_SUB[v.status];
 }
 
+// Longest verdict motion in styles.css (seal stamp, then the checks one by one), with margin.
+const STAMP_MS = 1400;
+let stampTimer = null;
+
 function stampSeal() {
-  // re-render first so the seal exists, then replay the stamp animation once
+  // Re-render first so the seal exists, then play the verdict motion once: the class on the demo
+  // view stamps the seal and reveals the checks. It is removed afterwards, so a later re-render
+  // (which rebuilds the checklist) does not replay it.
   requestAnimationFrame(() => {
-    const seal = $("#seal");
-    seal.classList.remove("stamp");
-    void seal.offsetWidth;
-    seal.classList.add("stamp");
+    const view = $("#view-demo");
+    view.classList.remove("stamp");
+    void view.offsetWidth;
+    view.classList.add("stamp");
+    clearTimeout(stampTimer);
+    stampTimer = setTimeout(() => view.classList.remove("stamp"), STAMP_MS);
   });
 }
 

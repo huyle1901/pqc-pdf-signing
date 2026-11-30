@@ -3,6 +3,7 @@
 Usage:
     uv run pqc-pdf ui --no-open --port 8799 &
     uv run python scripts/ui_screenshots.py --url http://127.0.0.1:8799/
+Covers Why now, the whole story, stage mode, Compare and the three Inside tabs at three viewports.
 Screenshots go to results/ui-screenshots/ (gitignored).
 """
 
@@ -30,10 +31,13 @@ def lab_idle(page: Page, panel: str) -> None:
 
 def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     seals = []
+    page.request.post(url + "api/reset")
     page.goto(url)
     page.wait_for_load_state("networkidle")
-    page.get_by_role("button", name="Start over").click()
-    page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
+    page.evaluate("localStorage.removeItem('pqc-notary-stage')")
+    page.wait_for_timeout(600)  # let the timeline entrance finish
+    page.screenshot(path=OUT / f"{tag}-00-whynow.png", full_page=True)
+    page.get_by_role("button", name="Start the demo").click()
     page.screenshot(path=OUT / f"{tag}-0-empty.png", full_page=True)
     click(page, "Create sample contract")
     page.select_option("#algorithm", algorithm)
@@ -41,22 +45,23 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     click(page, "Sign as Alice")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(1200)  # verdict motion done
     page.screenshot(path=OUT / f"{tag}-1-valid.png", full_page=True)
+    stage(page, tag)
     click(page, "Change 1,000,000 to 9,000,000")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(1200)  # verdict motion done
     page.screenshot(path=OUT / f"{tag}-2-invalid.png", full_page=True)
     click(page, "Forge and re-sign as Mallory")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(1200)  # verdict motion done
     page.screenshot(path=OUT / f"{tag}-3-untrusted.png", full_page=True)
     click(page, "Shadow update as Mallory")
     click(page, "Verify as Bob")
     seals.append(page.inner_text("#seal-label"))
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(1200)  # verdict motion done
     page.screenshot(path=OUT / f"{tag}-4-shadow.png", full_page=True)
     click(page, "Inject a signing fault")
     page.locator("#fault-result").scroll_into_view_if_needed()
@@ -66,6 +71,17 @@ def story(page: Page, url: str, tag: str, algorithm: str) -> list[str]:
     page.screenshot(path=OUT / f"{tag}-6-compare.png", full_page=True)
     inside(page, tag)
     return seals
+
+
+def stage(page: Page, tag: str) -> None:
+    """Stage mode (presenting) on the VALID verdict, with and without the report drawer."""
+    page.keyboard.press("s")
+    page.wait_for_timeout(300)
+    page.screenshot(path=OUT / f"{tag}-1s-stage.png")
+    page.get_by_role("button", name="Show report").click()
+    page.screenshot(path=OUT / f"{tag}-1s-stage-report.png")
+    page.get_by_role("button", name="Close report").click()
+    page.keyboard.press("s")
 
 
 def inside(page: Page, tag: str) -> None:
@@ -95,6 +111,7 @@ def inside(page: Page, tag: str) -> None:
     page.select_option("#anatomy-doc", "shadowed")
     lab_idle(page, "panel-anatomy")
     page.locator("#anatomy-result .seg.k-appended").focus()
+    page.wait_for_timeout(300)  # the result fades back in after a run
     page.screenshot(path=OUT / f"{tag}-11-anatomy.png", full_page=True)
 
 
