@@ -236,6 +236,7 @@ function onKeydown(e) {
   if (overlay().open && action.id !== "help" && action.id !== "escape") return;
   if (!action.enabled(key)) return;
   e.preventDefault();
+  if (e.repeat) return; // a held key acts once (and still must not scroll the page)
   if (action.id !== "reset") cancelReset();
   action.run(key);
 }

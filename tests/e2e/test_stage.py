@@ -319,3 +319,19 @@ def test_stage_explains_the_disabled_shadow_button(server, browser):
         idle(page)
     assert page.locator("#shadow-hint").is_visible()
     page.close()
+
+
+def test_a_held_key_acts_once(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.down("Space")
+    page.keyboard.down("Space")  # auto-repeat of the held key
+    page.keyboard.down("Space")
+    page.keyboard.up("Space")
+    idle(page)
+    assert _sign_state(page) == "contract"
+    page.keyboard.down("r")
+    page.keyboard.down("r")  # holding R must not confirm the reset
+    page.keyboard.up("r")
+    assert "Press R again" in page.inner_text("#toast")
+    assert _sign_state(page) == "contract"
+    page.close()
