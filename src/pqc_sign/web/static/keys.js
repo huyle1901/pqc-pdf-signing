@@ -99,11 +99,16 @@ function toast(message) {
   box.hidden = !message;
 }
 
+function cancelReset() {
+  if (resetTimer === null) return;
+  clearTimeout(resetTimer);
+  resetTimer = null;
+  toast("");
+}
+
 function requestReset() {
   if (resetTimer !== null) {
-    clearTimeout(resetTimer);
-    resetTimer = null;
-    toast("");
+    cancelReset();
     reset();
     return;
   }
@@ -206,21 +211,35 @@ function typingTarget(t) {
   return Boolean(t && (t.isContentEditable || (t.closest && t.closest("input, select, textarea, [contenteditable]"))));
 }
 
+// Focus moved by Tab (not by a click) makes Space activate the focused control natively.
+// :focus-visible cannot tell: it turns true on any key press, including the Space itself.
+let focusByKeyboard = false;
+
+function isKeyboardFocusedControl(t) {
+  return focusByKeyboard && Boolean(t.closest && t.closest("button, a, summary, [role=tab]"));
+}
+
 function onKeydown(e) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
   if (typingTarget(e.target)) return;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (key === " " && e.target.closest && e.target.closest("button, a, summary, [role=tab]")) return; // native activation
+  // Space activates a control the keyboard focused; a control left focused by a mouse click does not.
+  if (key === " " && isKeyboardFocusedControl(e.target)) return;
   const action = KEY_ACTIONS.find((a) => a.keys.includes(key));
   if (!action) return;
   if (overlay().open && action.id !== "help" && action.id !== "escape") return;
   if (!action.enabled(key)) return;
   e.preventDefault();
+  if (action.id !== "reset") cancelReset();
   action.run(key);
 }
 
 function initKeys() {
+  document.addEventListener("pointerdown", () => { focusByKeyboard = false; }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Tab") focusByKeyboard = true; }, true);
   document.addEventListener("keydown", onKeydown);
+  window.addEventListener("hashchange", cancelReset);
+  $("#reset").addEventListener("click", cancelReset);
   $("#stage-toggle").addEventListener("click", () => setStage(!stageOn()));
   $("#shortcuts-button").addEventListener("click", openOverlay);
   $("#shortcuts-close").addEventListener("click", closeOverlay);

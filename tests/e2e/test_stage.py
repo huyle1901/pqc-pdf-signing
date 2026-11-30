@@ -9,9 +9,11 @@ from ._helpers import idle, open_demo, watch
 pytest.importorskip("playwright.sync_api")
 
 
-def _load(browser, server, size=(1280, 720)):
+def _load(browser, server, size=(1280, 720), clock=False):
     page = browser.new_page(viewport={"width": size[0], "height": size[1]})
     errors, foreign = watch(page)
+    if clock:
+        page.clock.install()
     page.request.post(server + "api/reset")  # every test starts from a clean story
     page.goto(server)
     page.wait_for_load_state("networkidle")
@@ -31,6 +33,25 @@ def _to_valid(page) -> None:
     page.keyboard.press("v")
     idle(page)
     page.wait_for_function("document.querySelector('#seal-label').textContent === 'VALID'")
+
+
+def _assert_in_viewport(page) -> None:
+    box = page.evaluate(
+        """() => {
+          const rect = (n) => {
+            const r = n.getBoundingClientRect();
+            return [r.top, r.bottom, r.left, r.right];
+          };
+          const buttons = [...document.querySelectorAll('.step.current button:not(:disabled)')];
+          return {w: innerWidth, h: innerHeight, buttons: buttons.map(rect),
+                  seal: rect(document.querySelector('#seal')),
+                  scroll: document.documentElement.scrollHeight};
+        }"""
+    )
+    assert box["buttons"]
+    for top, bottom, left, right in [*box["buttons"], box["seal"]]:
+        assert top >= 0 and bottom <= box["h"] and left >= 0 and right <= box["w"]
+    assert box["scroll"] <= box["h"]
 
 
 def test_shortcuts_drive_story(server, browser):
@@ -137,20 +158,14 @@ def test_stage_mode_layout_1280x720(server, browser):
     assert page.evaluate("document.body.classList.contains('stage')")
     assert page.get_attribute("#stage-toggle", "aria-pressed") == "true"
     _to_valid(page)
-    box = page.evaluate(
-        """() => {
-          const r = (s) => document.querySelector(s).getBoundingClientRect();
-          const b = document.querySelector('.step.current button:not(:disabled)')
-            .getBoundingClientRect();
-          const s = r('#seal');
-          return {w: innerWidth, h: innerHeight, b: [b.top, b.bottom, b.left, b.right],
-                  s: [s.top, s.bottom, s.left, s.right],
-                  scroll: document.documentElement.scrollHeight};
-        }"""
-    )
-    for top, bottom, left, right in (box["b"], box["s"]):
-        assert top >= 0 and bottom <= box["h"] and left >= 0 and right <= box["w"]
-    assert box["scroll"] <= box["h"]
+    _assert_in_viewport(page)
+    # the two-button "attacks" step is the tallest: it must fit as well
+    for _ in range(2):
+        page.keyboard.press("Space")  # tamper, forge
+        idle(page)
+    page.keyboard.press("2")  # back to the signed document: its VALID seal shows
+    assert page.evaluate("document.querySelector('.step.current').dataset.step") == "scenes"
+    _assert_in_viewport(page)
     assert page.locator(".report").is_hidden()
     page.get_by_role("button", name="Show report").click()
     assert page.locator(".report").is_visible()
@@ -161,19 +176,85 @@ def test_stage_mode_layout_1280x720(server, browser):
 
 
 def test_reset_needs_confirmation(server, browser):
-    page, _, _ = _load(browser, server)
+    page, _, _ = _load(browser, server, clock=True)
     page.keyboard.press("Space")
     idle(page)
     assert _sign_state(page) == "contract"
     page.keyboard.press("r")
     assert "Press R again to start over" in page.inner_text("#toast")
     assert _sign_state(page) == "contract"
-    page.wait_for_selector("#toast", state="hidden", timeout=6000)
+    page.clock.fast_forward(3500)
+    assert page.locator("#toast").is_hidden()
     page.keyboard.press("r")  # the confirmation expired: this is a first press again
     assert _sign_state(page) == "contract"
     page.keyboard.press("r")
     page.wait_for_function("ui.state.steps_done.length === 0")
     assert page.locator("#toast").is_hidden()
+    page.close()
+
+
+def test_reset_confirmation_is_cancelled_by_other_actions(server, browser):
+    page, _, _ = _load(browser, server, clock=True)
+    page.keyboard.press("Space")
+    idle(page)
+    page.keyboard.press("r")
+    page.keyboard.press("w")  # leaving the view cancels the pending confirmation
+    assert page.locator("#toast").is_hidden()
+    page.get_by_role("button", name="Live demo").click()
+    page.keyboard.press("r")  # a new first press, not a confirmation
+    assert _sign_state(page) == "contract"
+    page.keyboard.press("1")  # another handled key cancels it too
+    assert page.locator("#toast").is_hidden()
+    page.keyboard.press("r")
+    assert _sign_state(page) == "contract"
+    page.get_by_role("button", name="Start over").click()  # the button cancels and resets
+    page.wait_for_function("ui.state.steps_done.length === 0")
+    assert page.locator("#toast").is_hidden()
+    page.keyboard.press("r")
+    page.keyboard.press("r")
+    page.wait_for_function("ui.state.steps_done.length === 0")
+    page.close()
+
+
+def test_reset_ignored_while_busy(server, browser):
+    page, _, _ = _load(browser, server)
+    page.evaluate("ui.busy = true")
+    page.keyboard.press("r")
+    assert page.locator("#toast").is_hidden()
+    page.evaluate("ui.busy = false")
+    page.close()
+
+
+def test_space_after_mouse_click_advances_the_story(server, browser):
+    page, _, _ = _load(browser, server)
+    page.get_by_role("button", name="Stage", exact=True).click()
+    page.keyboard.press("Space")
+    idle(page)
+    assert page.evaluate("document.body.classList.contains('stage')")
+    assert _sign_state(page) == "contract"
+    page.get_by_role("button", name="Shortcuts").click()
+    page.get_by_role("button", name="Close").click()
+    page.keyboard.press("Space")
+    idle(page)
+    assert page.locator("dialog#shortcuts").is_hidden()
+    assert _sign_state(page) == "contract,key"
+    page.click('[data-doc="original"]')
+    page.keyboard.press("Space")
+    idle(page)
+    assert _sign_state(page) == "contract,key,sign"
+    page.close()
+
+
+def test_space_activates_a_keyboard_focused_button(server, browser):
+    page, _, _ = _load(browser, server)
+    for _ in range(40):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.id") == "stage-toggle":
+            break
+    assert page.evaluate("document.activeElement.id") == "stage-toggle"
+    page.keyboard.press("Space")
+    assert page.evaluate("document.body.classList.contains('stage')")
+    assert _sign_state(page) == ""
     page.close()
 
 

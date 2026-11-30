@@ -133,16 +133,10 @@ const ACTION_STEP = {
   fault: "scenes",
 };
 
-// Story steps in order, with the action the keyboard runs for each.
-const STEP_ORDER = [
-  ["contract", "contract"],
-  ["key", "keygen"],
-  ["sign", "sign"],
-  ["verify", "verify"],
-  ["tamper", "tamper"],
-  ["forge", "forge"],
-  ["scenes", "shadow"],
-];
+// Story steps in order, each with the action the keyboard runs for it (the step's first action).
+const STEP_ORDER = Object.entries(ACTION_STEP)
+  .filter(([, step], i, all) => all.findIndex(([, s]) => s === step) === i)
+  .map(([action, step]) => [step, action]);
 
 // The one entry point for story actions: buttons and keyboard shortcuts both call it.
 function runAction(name) {
