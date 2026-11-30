@@ -92,6 +92,13 @@ def test_algorithms_endpoint_reports_ecdsa_upper_bound(client):
     assert rows["ECDSA-P256"]["sig_bytes"] == 72 and rows["ECDSA-P384"]["sig_bytes"] == 104
 
 
+def test_algorithms_endpoint_serves_the_family_palette(client):
+    from pqc_sign.algorithms import FAMILY_COLORS
+
+    families = client.get("/api/algorithms").json()["families"]
+    assert families == FAMILY_COLORS and families is not FAMILY_COLORS
+
+
 def test_algorithms_endpoint_17_rows(client):
     rows = client.get("/api/algorithms").json()["algorithms"]
     assert len(rows) == 17
@@ -438,3 +445,60 @@ def test_a_key_error_inside_a_sample_load_is_not_reported_as_unknown_sample(clie
     monkeypatch.setattr(client.app.state.session, "load_sample", broken)
     assert client.post("/api/sample/contract").status_code == 400  # not the 404 of an unknown id
     assert client.post("/api/sample/nope").status_code == 404
+
+
+def test_results_routes(tmp_path):
+    from _results_fixtures import make_run
+
+    results = tmp_path / "results"
+    make_run(results, "r1")
+    c = TestClient(create_app(tmp_path / "ws", results_dir=results))
+    runs = c.get("/api/results/runs").json()["runs"]
+    assert [r["run_id"] for r in runs] == ["r1"]
+    data = c.get("/api/results").json()
+    assert data["run"]["run_id"] == "r1" and data["size_speed"]
+    assert c.get("/api/results", params={"run": "r1"}).status_code == 200
+    for bad in ("nope", "../r1", ".."):
+        r = c.get("/api/results", params={"run": bad})
+        assert r.status_code == 404 and "error" in r.json()
+    empty = TestClient(create_app(tmp_path / "ws2", results_dir=tmp_path / "none"))
+    assert empty.get("/api/results/runs").json() == {"runs": []}
+    assert empty.get("/api/results").status_code == 404
+
+
+def test_results_default_dir_is_repo_results(tmp_path):
+    from pathlib import Path
+
+    from pqc_sign.web import app as app_mod
+
+    assert app_mod.DEFAULT_RESULTS_DIR == Path(app_mod.__file__).resolve().parents[3] / "results"
+    assert (app_mod.DEFAULT_RESULTS_DIR / "sample").is_dir()
+
+
+def test_results_error_statuses(tmp_path, monkeypatch):
+    from _results_fixtures import make_run
+
+    results = tmp_path / "results"
+    d = make_run(results, "r1")
+    (d / "exp3_pdf_bloat.csv").write_text("bad\n1\n")
+    c = TestClient(create_app(tmp_path / "ws", results_dir=results))
+    r = c.get("/api/results", params={"run": "r1"})
+    assert r.status_code == 422 and "exp3_pdf_bloat.csv" in r.json()["error"]
+    assert c.get("/api/results", params={"run": "zzz"}).status_code == 404
+
+    from pqc_sign import results_view
+
+    def bug(*_):
+        raise KeyError("bug")
+
+    monkeypatch.setattr(results_view, "load_run", bug)
+    assert c.get("/api/results").status_code != 404
+
+
+def test_results_dir_env_override(tmp_path, monkeypatch):
+    from _results_fixtures import make_run
+
+    make_run(tmp_path / "res", "envrun")
+    monkeypatch.setenv("PQC_RESULTS_DIR", str(tmp_path / "res"))
+    c = TestClient(create_app(tmp_path / "ws"))
+    assert [r["run_id"] for r in c.get("/api/results/runs").json()["runs"]] == ["envrun"]

@@ -582,7 +582,7 @@ function renderCompare() {
 // ------------------------------------------------------------------ wiring
 
 // One mapping table: view name <-> URL hash <-> main element.
-const VIEWS = ["whynow", "demo", "compare", "inside"];
+const VIEWS = ["whynow", "demo", "compare", "inside", "results"];
 
 function viewFromHash() {
   const name = location.hash.slice(1);
@@ -592,11 +592,16 @@ function viewFromHash() {
 let currentView = null;
 
 function switchView(view, focus = false) {
+  const changed = view !== currentView;
   currentView = view;
+  // A pending "press R again" confirm belongs to the view it was asked in. Only a real view
+  // change cancels it: the hashchange that follows goToView finds the view unchanged.
+  if (changed) for (const hook of viewChangeHooks) hook(view);
   clearStageError();
   for (const b of $$(".view-tab")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   if (view === "inside") insideShown(ui.currentDoc);
+  if (view === "results") resultsShown();
   document.body.classList.toggle("demo-mode", view === "demo");
   if (focus) {
     // Each view names its title with aria-labelledby; that heading is always rendered (the live

@@ -345,6 +345,7 @@ def test_focus_follows_the_view_in_stage_mode(server, browser):
         ("d", "demo-title"),
         ("c", "compare-title"),
         ("i", "inside-title"),
+        ("b", "results-title"),
     ):
         page.keyboard.press(key)
         assert page.evaluate("document.activeElement.id") == title
@@ -480,7 +481,37 @@ def test_toast_stays_rendered_so_screen_readers_announce_it(server, browser):
     )
     assert page.locator("#toast").is_hidden()  # empty: nothing to see
     page.keyboard.press("r")
+    page.wait_for_function("document.querySelector('#toast').textContent !== ''")
     assert page.locator("#toast").is_visible()
+    page.close()
+
+
+def test_own_hash_update_does_not_cancel_the_reset_confirm(server, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.goto(server)
+    page.wait_for_load_state("networkidle")
+    page.get_by_role("button", name="Live demo").click()
+    page.keyboard.press("r")
+    confirm = "Press R again to start over"
+    assert page.locator("#toast").text_content() == confirm
+    # A hashchange for the view already shown (what goToView's own hash update causes) is a
+    # no-op; dispatching it here makes the ordering deterministic instead of timing-dependent.
+    page.evaluate("window.dispatchEvent(new HashChangeEvent('hashchange'))")
+    assert page.locator("#toast").text_content() == confirm
+    page.get_by_role("button", name="Compare algorithms").click()  # a real view change cancels
+    assert page.locator("#toast").text_content() == ""
+    page.close()
+
+
+def test_back_navigation_cancels_a_pending_reset_confirm(server, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.goto(server)
+    page.wait_for_load_state("networkidle")
+    page.get_by_role("button", name="Live demo").click()
+    page.keyboard.press("r")
+    assert page.locator("#toast").text_content() == "Press R again to start over"
+    page.go_back()
+    page.wait_for_function("document.querySelector('#toast').textContent === ''")
     page.close()
 
 

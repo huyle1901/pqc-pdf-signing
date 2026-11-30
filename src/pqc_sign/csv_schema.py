@@ -16,6 +16,12 @@ from pathlib import Path
 
 SAMPLE_RUN_ID = "SAMPLE-FAKE"
 
+
+def is_sample_run_id(run_id: str | None) -> bool:
+    """True for the run id of the FAKE sample data (the one rule for figures and dashboard)."""
+    return run_id == SAMPLE_RUN_ID
+
+
 SCHEMAS: dict[str, tuple[str, ...]] = {
     "exp1_raw.csv": (
         "run_id", "algorithm", "family", "nist_level", "operation", "iteration",
@@ -89,4 +95,18 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         reader = csv.DictReader(f)
         if tuple(reader.fieldnames or ()) != columns:
             raise ValueError(f"{path.name}: unexpected header {reader.fieldnames}")
-        return list(reader)
+        rows = list(reader)
+    for number, row in enumerate(rows, start=2):  # DictReader pads short rows with None
+        if None in row or None in row.values():
+            raise ValueError(f"{path.name}: line {number} does not have {len(columns)} fields")
+    return rows
+
+
+def first_run_id(path: Path) -> str | None:
+    """``run_id`` of the first data row of a result CSV (None if unreadable or empty)."""
+    try:
+        with Path(path).open(encoding="utf-8", newline="") as f:
+            row = next(csv.DictReader(f), None)
+    except (OSError, UnicodeDecodeError, csv.Error):
+        return None
+    return row.get("run_id") if row else None

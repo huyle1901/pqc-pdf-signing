@@ -131,6 +131,19 @@ def _prepare(page, server, view: str) -> None:
         page.wait_for_selector("#compare-table tbody tr")
     elif view.startswith("inside-"):
         _inside_tab(page, server, view.removeprefix("inside-"))
+    elif view.startswith("results"):
+        page.goto(server + "#results")
+        page.wait_for_load_state("networkidle")
+        page.wait_for_function(
+            "document.querySelector('#view-results').getAttribute('aria-busy') === 'false'"
+            " && document.querySelector('#view-results').dataset.run"
+        )
+        if view == "results-tables":
+            for toggle in page.locator("#view-results .table-toggle:enabled").all():
+                toggle.click()
+            page.locator("#chart-size-speed .mark").first.focus()
+        elif view == "results-stage":
+            page.keyboard.press("s")
     elif view == "stage":
         _to_valid(page, server)
         page.keyboard.press("s")
@@ -145,6 +158,9 @@ VIEWS = [
     "inside-mldsa",
     "inside-slhdsa",
     "inside-anatomy",
+    "results",
+    "results-tables",
+    "results-stage",
     "stage",
 ]
 
@@ -166,7 +182,7 @@ def test_single_main_landmark(server, browser):
     page.goto(server)
     page.wait_for_load_state("networkidle")
     assert page.locator("main").count() == 1
-    for view in ("whynow", "demo", "compare", "inside"):
+    for view in ("whynow", "demo", "compare", "inside", "results"):
         section = page.locator(f"main > #view-{view}")
         assert section.count() == 1
         assert section.get_attribute("aria-label") or section.get_attribute("aria-labelledby")

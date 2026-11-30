@@ -70,6 +70,12 @@ const KEY_ACTIONS = [
     run: () => goToView("inside"),
   },
   {
+    id: "results", keys: ["b"], shown: ["B"], group: "Views",
+    label: "Benchmark results",
+    enabled: () => !isBusy(),
+    run: () => goToView("results"),
+  },
+  {
     id: "whynow", keys: ["w"], shown: ["W"], group: "Views",
     label: "Why now",
     enabled: () => !isBusy(),
@@ -109,6 +115,8 @@ function cancelReset() {
   resetTimer = null;
   toast("");
 }
+
+onViewChange(cancelReset);
 
 function requestReset() {
   if (resetTimer !== null) {
@@ -260,7 +268,6 @@ function initKeys() {
   document.addEventListener("pointerdown", () => { focusByKeyboard = false; }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Tab") focusByKeyboard = true; }, true);
   document.addEventListener("keydown", onKeydown);
-  window.addEventListener("hashchange", cancelReset);
   $("#reset").addEventListener("click", cancelReset);
   $("#stage-toggle").addEventListener("click", () => setStage(!stageOn()));
   $("#shortcuts-button").addEventListener("click", openOverlay);

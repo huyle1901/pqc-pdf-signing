@@ -27,6 +27,20 @@ function fmtSigSize(a) {
   return `${a.sig_is_upper_bound ? "≤ " : ""}${fmtBytes(a.sig_bytes)}`;
 }
 
+// Compact axis and tick numbers (1.5K, 2M); the one formatter of charts.js and results.js.
+const compactNumbers = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
+
+function fmtCompact(v) {
+  return compactNumbers.format(v);
+}
+
+// Code that must react to a change of view registers here; app.js calls the hooks.
+const viewChangeHooks = [];
+
+function onViewChange(hook) {
+  viewChangeHooks.push(hook);
+}
+
 function fmtMs(ms) {
   if (ms == null) return "–";
   if (ms < 1) return `${ms.toFixed(3)} ms`;

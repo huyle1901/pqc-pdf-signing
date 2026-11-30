@@ -21,17 +21,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 from matplotlib.ticker import FuncFormatter, MaxNLocator, NullFormatter  # noqa: E402
 
-from pqc_sign.algorithms import ALGORITHMS  # noqa: E402
-from pqc_sign.csv_schema import SAMPLE_RUN_ID, read_csv  # noqa: E402
+from pqc_sign.algorithms import ALGORITHMS, FAMILY_COLORS  # noqa: E402
+from pqc_sign.csv_schema import is_sample_run_id, read_csv  # noqa: E402
 
 # --------------------------------------------------------------------------- style tokens
 
-FAMILY_COLORS = {  # colour-blind-checked palette, fixed order
-    "classical": "#2a78d6",
-    "ml-dsa": "#eb6834",
-    "slh-dsa": "#1baf7a",
-    "hybrid": "#eda100",
-}
 FAMILY_LABELS = {
     "classical": "Classical (RSA / ECDSA)",
     "ml-dsa": "ML-DSA (FIPS 204)",
@@ -144,7 +138,7 @@ def _finish(fig, run_id: str, title: str, subtitle: str | None = None, handles=N
         fontsize=8,
         color=INK_2,
     )
-    if run_id == SAMPLE_RUN_ID:
+    if is_sample_run_id(run_id):
         fig.text(
             0.5,
             0.45,

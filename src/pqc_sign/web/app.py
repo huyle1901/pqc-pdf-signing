@@ -5,6 +5,7 @@ Run with ``pqc-pdf ui``. Binds to 127.0.0.1 by default; the page makes no extern
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -16,7 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pypdf.errors import PyPdfError
 
-from pqc_sign.algorithms import ALGORITHMS
+from pqc_sign import results_view
+from pqc_sign.algorithms import ALGORITHMS, FAMILY_COLORS
 from pqc_sign.crypto_wrapper import UnifiedSigner
 from pqc_sign.slhdsa_trace import PARAMS
 from pqc_sign.web import session as session_mod
@@ -25,6 +27,9 @@ from pqc_sign.web.session import ROLES, DemoSession, StepError, UploadTooLarge
 
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_JSON_BODY_BYTES = 64 * 1024
+# Package-relative default (repo checkout layout), never the current directory; PQC_RESULTS_DIR
+# overrides it, e.g. for an installed package whose results live elsewhere.
+DEFAULT_RESULTS_DIR = Path(__file__).resolve().parents[3] / "results"
 
 
 class KeygenBody(BaseModel):
@@ -78,8 +83,11 @@ def _body_limit(method: str, path: str) -> tuple[int, str] | None:
     return MAX_JSON_BODY_BYTES, f"request too large: limit is {MAX_JSON_BODY_BYTES // 1024} KiB"
 
 
-def create_app(workdir: Path | None = None, recording: bool = False) -> FastAPI:
+def create_app(
+    workdir: Path | None = None, recording: bool = False, results_dir: Path | None = None
+) -> FastAPI:
     workdir = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="pqc-notary-"))
+    results_dir = Path(results_dir or os.environ.get("PQC_RESULTS_DIR") or DEFAULT_RESULTS_DIR)
     session = DemoSession(workdir, recording=recording)
     app = FastAPI(title="PQC Notary", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.session = session
@@ -140,7 +148,20 @@ def create_app(workdir: Path | None = None, recording: bool = False) -> FastAPI:
     def algorithms() -> dict:
         if not algorithm_rows:
             algorithm_rows.extend(_algorithm_rows())
-        return {"algorithms": algorithm_rows}
+        return {"algorithms": algorithm_rows, "families": dict(FAMILY_COLORS)}
+
+    @app.get("/api/results/runs")
+    def results_runs() -> dict:
+        return {"runs": results_view.list_runs(results_dir)}
+
+    @app.get("/api/results")
+    def results(run: str | None = None):
+        try:
+            return results_view.load_run(results_dir, run)
+        except results_view.UnknownRun as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        except results_view.RunDataError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=422)
 
     @app.post("/api/reset")
     def reset() -> dict:

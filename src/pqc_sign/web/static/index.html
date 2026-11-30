@@ -28,6 +28,7 @@
         <button type="button" class="view-tab" data-view="demo" aria-pressed="false">Live demo</button>
         <button type="button" class="view-tab" data-view="compare" aria-pressed="false">Compare algorithms</button>
         <button type="button" class="view-tab" data-view="inside" aria-pressed="false">Inside the algorithm</button>
+        <button type="button" class="view-tab" data-view="results" aria-pressed="false">Results</button>
       </nav>
       <div class="tools" role="group" aria-label="Presenter tools">
         <button type="button" class="quiet" id="stage-toggle" aria-pressed="false">Stage</button>
@@ -323,6 +324,60 @@
       </section>
     </section>
 
+    <section id="view-results" class="view results" aria-labelledby="results-title" aria-busy="false" hidden>
+      <div class="results-head">
+        <div>
+          <h2 id="results-title">Benchmark results</h2>
+          <p>Runs of the benchmark suite. Every number on this page is read from the selected run's CSV files.</p>
+        </div>
+        <div class="ctl run-picker">
+          <label for="results-run">Run</label>
+          <select id="results-run"></select>
+        </div>
+      </div>
+      <p class="sample-banner" id="results-sample" hidden><strong>SAMPLE DATA — not measurements.</strong> These values come from the sample generator; they were never measured.</p>
+      <dl class="run-meta" id="run-meta"></dl>
+      <div class="run-missing" id="run-missing" hidden></div>
+      <p class="error" id="results-error" role="alert"></p>
+      <div class="charts" id="results-charts">
+        <div class="chart-host" data-chart="size-speed"></div>
+        <div class="chart-host" data-chart="bloat"></div>
+        <div class="chart-host" data-chart="rejections"></div>
+        <div class="chart-host" data-chart="filesize"></div>
+      </div>
+
+      <section class="standards" id="standards" aria-labelledby="standards-title">
+        <h3 id="standards-title">Standards position</h3>
+        <p class="standards-intro">Where each algorithm stands in ETSI TS 119 312 (AdES signatures), the IETF RFCs and NSA CNSA 2.0. Each claim names its source (numbered below) and whether that source is primary or secondary. "Derived" marks a CNSA fit inferred from the source rather than stated in it.</p>
+        <div class="seg-toggle family-filter" role="group" aria-label="Family">
+          <span class="seg-label" aria-hidden="true">Family</span>
+          <button type="button" data-family="all" aria-pressed="true">All</button>
+          <button type="button" data-family="classical" aria-pressed="false">Classical</button>
+          <button type="button" data-family="ml-dsa" aria-pressed="false">ML-DSA</button>
+          <button type="button" data-family="slh-dsa" aria-pressed="false">SLH-DSA</button>
+          <button type="button" data-family="hybrid" aria-pressed="false">Hybrid</button>
+        </div>
+        <p class="error" id="standards-error" role="alert"></p>
+        <p class="scroll-cue">Scroll sideways for more columns →</p>
+        <div class="table-wrap standards-wrap" tabindex="0" role="region" aria-labelledby="standards-title">
+          <table id="standards-table">
+            <thead>
+              <tr>
+                <th scope="col">Algorithm</th>
+                <th scope="col">ETSI AdES</th>
+                <th scope="col">RFCs</th>
+                <th scope="col">CNSA 2.0</th>
+                <th scope="col">Note</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <h4 class="sources-title">Sources</h4>
+        <ol class="sources" id="standards-sources"></ol>
+      </section>
+    </section>
+
     <p class="toast" id="toast" role="status"></p>
     <p class="stage-error" id="stage-error" role="alert"></p>
   </main>
@@ -338,6 +393,8 @@
   <script src="/static/common.js"></script>
   <script src="/static/lab.js"></script>
   <script src="/static/whynow.js"></script>
+  <script src="/static/charts.js"></script>
+  <script src="/static/results.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/keys.js"></script>
 </body>
