@@ -88,6 +88,7 @@ def test_whynow_ir_8547_date_is_primary_and_details_are_secondary():
 
 
 STANDARDS = Path(web.__file__).parent / "static" / "standards.json"
+REPO = Path(web.__file__).parents[3]
 ETSI_STATUSES = {"recommended", "not listed", "excluded", "legacy", "not stated"}
 
 
@@ -117,11 +118,14 @@ def test_standards_schema_sources_confidence():
     for s in sources.values():
         assert set(s) == {"id", "name", "url_text"}
         assert all(v.strip() for v in s.values())
+        if not s["url_text"].startswith("http"):  # a repo path must exist
+            assert (REPO / s["url_text"]).is_file(), s["url_text"]
     assert sources["cnsa2-vendor-summary"]["name"].lower().count("summary")
     for name, e in data["algorithms"].items():
         assert set(e) - {"project_fact"} == {"nist_category", "etsi_ades", "rfcs", "cnsa2", "note"}
         assert e["note"].strip()
         assert set(e["etsi_ades"]) - {"qualifier"} == {"status", "note", "source", "confidence"}
+        assert isinstance(e["etsi_ades"].get("qualifier", "x"), str)
         assert e["etsi_ades"].get("qualifier", "x").strip()
         assert e["cnsa2"].get("derived", True) is True
         if "project_fact" in e:
@@ -179,3 +183,23 @@ def test_standards_composite_hybrid_and_derived_cnsa_facts():
         assert algs[n]["cnsa2"]["derived"] is True
         assert "therefore" in algs[n]["cnsa2"]["note"]
     assert "derived" not in algs["ML-DSA-87"]["cnsa2"]
+
+
+def test_standards_sources_are_truthful_and_free_of_private_wording():
+    data = _standards()
+    ids = {s["id"] for s in data["sources"]}
+    assert "project-design" not in ids
+    used = set()
+    for e in data["algorithms"].values():
+        used |= {e["etsi_ades"]["source"], e["cnsa2"]["source"]}
+        used |= {e["project_fact"]["source"]} if "project_fact" in e else set()
+    assert used | {"rfcs"} == ids  # rfcs entries are cited by number; no other source is unused
+    for n in ("Hybrid-ECDSA-P256+ML-DSA-44", "Composite-ML-DSA-65-ECDSA-P256"):
+        assert data["algorithms"][n]["etsi_ades"]["source"] == "etsi-ts-119-312"
+    showcase = (REPO / "docs/design/2026-11-29-demo-showcase-design.md").read_text()
+    assert "simplified, non-RFC encoding" in showcase
+    assert data["algorithms"]["Hybrid-ECDSA-P256+ML-DSA-44"]["project_fact"]["source"] in ids
+    assert "the report" not in STANDARDS.read_text(encoding="utf-8").lower()
+    rfcs = next(s for s in data["sources"] if s["id"] == "rfcs")["url_text"]
+    for rfc in ("rfc9814", "rfc10073", "rfc9909", "rfc9881", "rfc9882", "cms-composite"):
+        assert rfc in rfcs

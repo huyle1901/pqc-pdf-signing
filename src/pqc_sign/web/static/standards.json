@@ -8,7 +8,7 @@
     {
       "id": "rfcs",
       "name": "IETF RFCs 9881, 9882, 9814, 9909, 10073, 10082",
-      "url_text": "https://www.rfc-editor.org/info/rfc9881 ; https://www.rfc-editor.org/rfc/rfc9882.html ; https://www.rfc-editor.org/info/rfc9909 ; https://www.rfc-editor.org/rfc/rfc10073.html"
+      "url_text": "https://www.rfc-editor.org/info/rfc9881 ; https://www.rfc-editor.org/rfc/rfc9882.html ; https://www.rfc-editor.org/info/rfc9814 ; https://www.rfc-editor.org/info/rfc9909 ; https://www.rfc-editor.org/rfc/rfc10073.html ; https://datatracker.ietf.org/doc/draft-ietf-lamps-cms-composite-sigs/"
     },
     {
       "id": "cnsa2-vendor-summary",
@@ -21,9 +21,9 @@
       "url_text": "tests/test_composite.py"
     },
     {
-      "id": "project-design",
-      "name": "Project design analysis against ETSI TS 119 312 and RFC 10073",
-      "url_text": "docs/design/2026-11-10-pqc-pdf-signing-design.md"
+      "id": "project-showcase-design",
+      "name": "Project demo and showcase design (S6-S8 decisions)",
+      "url_text": "docs/design/2026-11-29-demo-showcase-design.md"
     }
   ],
   "algorithms": {
@@ -38,7 +38,7 @@
       "rfcs": [],
       "cnsa2": {
         "fit": "not stated",
-        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },
@@ -48,14 +48,14 @@
       "nist_category": null,
       "etsi_ades": {
         "status": "not stated",
-        "note": "The report only states that keys below 3,000 bits are phased out; classical must be hybridised or replaced beyond 2030.",
+        "note": "Only RSA keys below 3,000 bits are stated as phased out; classical must be hybridised or replaced beyond 2030.",
         "source": "etsi-ts-119-312",
         "confidence": "primary"
       },
       "rfcs": [],
       "cnsa2": {
         "fit": "not stated",
-        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },
@@ -65,14 +65,14 @@
       "nist_category": null,
       "etsi_ades": {
         "status": "not stated",
-        "note": "The report gives no ETSI status for the curve alone; it names it only as the classical half of a hybrid.",
+        "note": "No ETSI status is stated for the curve alone; it is named only as the classical half of a hybrid.",
         "source": "etsi-ts-119-312",
         "confidence": "primary"
       },
       "rfcs": [],
       "cnsa2": {
         "fit": "not stated",
-        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },
@@ -82,14 +82,14 @@
       "nist_category": null,
       "etsi_ades": {
         "status": "not stated",
-        "note": "The report gives no ETSI status for the curve alone; it names it only as the classical half of a hybrid.",
+        "note": "No ETSI status is stated for the curve alone; it is named only as the classical half of a hybrid.",
         "source": "etsi-ts-119-312",
         "confidence": "primary"
       },
       "rfcs": [],
       "cnsa2": {
         "fit": "not stated",
-        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },
@@ -405,7 +405,7 @@
       "etsi_ades": {
         "status": "not stated",
         "note": "ETSI names ECDSA P-256 or P-384 with ML-DSA-65 for AdES hybrids; this ML-DSA-44 pairing is not named and the encoding is project-specific (protocol-level hybrid, section 6.4).",
-        "source": "project-design",
+        "source": "etsi-ts-119-312",
         "confidence": "primary"
       },
       "rfcs": [
@@ -417,18 +417,23 @@
       ],
       "cnsa2": {
         "fit": "not stated",
-        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },
-      "note": "Simplified hybrid: not an RFC 10073 encoding; protocol-level hybrid as ETSI section 6.4 allows."
+      "note": "Simplified hybrid: not an RFC 10073 encoding; protocol-level hybrid as ETSI section 6.4 allows.",
+      "project_fact": {
+        "text": "A simplified, non-RFC encoding of the ECDSA-P256 + ML-DSA-44 hybrid, kept for CSV continuity.",
+        "source": "project-showcase-design",
+        "confidence": "primary"
+      }
     },
     "Composite-ML-DSA-65-ECDSA-P256": {
       "nist_category": 3,
       "etsi_ades": {
         "status": "not stated",
         "note": "Same pairing ETSI names for AdES hybrids; ETSI defers hybrid encodings.",
-        "source": "project-design",
+        "source": "etsi-ts-119-312",
         "confidence": "primary",
         "qualifier": "ETSI names ECDSA P-256 or P-384 with ML-DSA-65 as the AdES hybrid, but defers hybrid encodings to a separate migration document, so no status is given for this encoding."
       },
@@ -446,7 +451,7 @@
       ],
       "cnsa2": {
         "fit": "not stated",
-        "note": "The report does not state the CNSA 2.0 position of classical or hybrid schemes.",
+        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },
