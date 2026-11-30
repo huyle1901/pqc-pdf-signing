@@ -78,9 +78,9 @@ def _body_limit(method: str, path: str) -> tuple[int, str] | None:
     return MAX_JSON_BODY_BYTES, f"request too large: limit is {MAX_JSON_BODY_BYTES // 1024} KiB"
 
 
-def create_app(workdir: Path | None = None) -> FastAPI:
+def create_app(workdir: Path | None = None, recording: bool = False) -> FastAPI:
     workdir = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="pqc-notary-"))
-    session = DemoSession(workdir)
+    session = DemoSession(workdir, recording=recording)
     app = FastAPI(title="PQC Notary", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.session = session
     algorithm_rows: list[dict] = []
@@ -145,6 +145,17 @@ def create_app(workdir: Path | None = None) -> FastAPI:
     @app.post("/api/contract")
     def contract() -> dict:
         return session.create_contract()
+
+    @app.get("/api/samples")
+    def samples() -> dict:
+        return {"samples": session.samples()}
+
+    @app.post("/api/sample/{sample_id}")
+    def sample(sample_id: str):
+        try:
+            return session.load_sample(sample_id)
+        except KeyError:
+            return JSONResponse({"error": "not found"}, status_code=404)
 
     @app.post("/api/upload")
     async def upload(file: UploadFile = File(...)) -> dict:  # noqa: B008

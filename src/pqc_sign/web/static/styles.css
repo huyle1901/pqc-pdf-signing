@@ -125,6 +125,20 @@ button, select, input, label.file-button { font: inherit; color: inherit; }
   line-height: 1.1;
 }
 
+.badge {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  border: 1.5px solid var(--rule-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.badge[hidden] { display: none; }
+
 .tagline { color: var(--muted); font-size: var(--fs-sm); max-width: 60ch; }
 
 .views { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }

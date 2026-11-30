@@ -357,3 +357,41 @@ def test_malformed_json_uses_the_error_shape(client):
         "/api/keygen", content=b"{not json", headers={"content-type": "application/json"}
     )
     assert r.status_code == 400 and list(r.json()) == ["error"]
+
+
+def test_samples_routes(client):
+    rows = client.get("/api/samples").json()["samples"]
+    assert [r["id"] for r in rows][0] == "contract" and len(rows) == 6
+    r = client.post("/api/sample/invoice")
+    assert r.status_code == 200
+    assert client.get("/api/state").json()["source_sample"] == "invoice"
+    assert client.post("/api/sample/nope").status_code == 404
+    r = client.post("/api/sample/not-a-pdf")
+    assert r.status_code == 400 and "not a PDF" in r.json()["error"]
+
+
+def test_no_secret_key_in_any_response(tmp_path):
+    import base64
+
+    from pqc_sign.crypto_wrapper import load_keypair
+
+    client = TestClient(create_app(tmp_path / "ws", recording=True))
+    bodies = [client.post("/api/sample/contract").text]
+    bodies.append(client.post("/api/keygen", json={"algorithm": "ML-DSA-44"}).text)
+    bodies.append(client.post("/api/sign", json={"encoding": "base64"}).text)
+    bodies.append(client.post("/api/verify", json={"document": "signed"}).text)
+    bodies.append(client.post("/api/tamper").text)
+    bodies.append(client.post("/api/forge").text)
+    bodies.append(client.get("/api/state").text)
+    bodies.append(client.get("/api/samples").text)
+    bodies.append(client.get("/api/algorithms").text)
+    secrets = [load_keypair(p).secret_key for p in (tmp_path / "ws" / "keys").glob("*.key.json")]
+    assert len(secrets) == 2  # the CA and Alice
+    for secret in secrets:
+        needles = [
+            secret.hex(),
+            base64.b64encode(secret).decode(),
+            base64.b64encode(secret[:48]).decode(),
+        ]
+        for body in bodies:
+            assert not any(n in body for n in needles)

@@ -629,3 +629,112 @@ def test_lab_mldsa_serves_the_expected_iterations(session):
 
     r = session.lab_mldsa("ML-DSA-65", "x")
     assert r["expected_iterations"] == EXPECTED_ITERATIONS["ML-DSA-65"]
+
+
+def test_samples_listing(session):
+    rows = session.samples()
+    assert [r["id"] for r in rows] == [
+        "contract",
+        "invoice",
+        "report",
+        "signed",
+        "corrupted",
+        "not-a-pdf",
+    ]
+    assert all(set(r) == {"id", "title", "description", "kind"} for r in rows)
+
+
+def test_each_sample_kind_behaves(session):
+    from pypdf import PdfReader
+
+    from pqc_sign.pdf_signer import shadow_supported
+
+    session.load_sample("contract")
+    assert session.state()["source_sample"] == "contract"
+    assert session.state()["source_name"]
+    session.keygen("ML-DSA-44")
+    session.sign()
+    assert session.state()["scenes"]["shadow"] is True
+    assert shadow_supported(session.path_for("signed").read_bytes(), "1,000,000")
+
+    session.load_sample("report")
+    pages = PdfReader(session.path_for("original")).pages
+    assert len(pages) >= 5 and all(len(p.extract_text()) > 200 for p in pages)
+
+    session.load_sample("invoice")
+    assert session.verify("original")["status"] == "NOT_SIGNED"
+
+    session.load_sample("signed")
+    assert session.verify("original")["status"] == "UNTRUSTED_SIGNER"
+    session.keygen("ML-DSA-44")
+    session.sign()
+    assert session.verify("signed")["status"] == "VALID"
+
+    with pytest.raises(ValueError) as truncated:
+        session.load_sample("corrupted")
+    with pytest.raises(ValueError) as upload_truncated:
+        from pqc_sign.fixtures import SAMPLES
+
+        session.upload("x.pdf", SAMPLES["corrupted"].build())
+    assert str(truncated.value) == str(upload_truncated.value)
+    assert "cannot be read" in str(truncated.value)
+
+    with pytest.raises(ValueError, match="not a PDF"):
+        session.load_sample("not-a-pdf")
+    with pytest.raises(KeyError):
+        session.load_sample("nope")
+
+
+def test_load_sample_clears_derived_documents(session):
+    session.create_contract()
+    session.keygen("ML-DSA-44")
+    session.sign()
+    session.tamper()
+    assert set(session.state()["documents"]) == {"original", "signed", "tampered"}
+    session.load_sample("invoice")
+    st = session.state()
+    assert set(st["documents"]) == {"original"}
+    assert st["source_sample"] == "invoice"
+    session.create_contract()
+    assert session.state()["source_sample"] is None
+    session.load_sample("report")
+    session.upload("mine.pdf", session.path_for("original").read_bytes())
+    assert session.state()["source_sample"] is None
+
+
+def test_failed_sample_keeps_current_document(session):
+    session.load_sample("invoice")
+    with pytest.raises(ValueError):
+        session.load_sample("not-a-pdf")
+    assert session.state()["source_sample"] == "invoice"
+
+
+def test_recording_keys_survive_reset_and_restart(tmp_path):
+    ws = tmp_path / "ws"
+    first = DemoSession(ws, recording=True)
+    assert first.state()["recording"] is True
+    first.create_contract()
+    a = first.keygen("ML-DSA-44")["fingerprint"]
+    ca = first.state()["ca"]["fingerprint"]
+    key_files = sorted((ws / "keys").glob("*.key.json"))
+    assert key_files and all(f.stat().st_mode & 0o777 == 0o600 for f in key_files)
+    first.reset()
+    first.create_contract()
+    assert first.keygen("ML-DSA-44")["fingerprint"] == a
+    assert first.state()["ca"]["fingerprint"] == ca
+    again = DemoSession(ws, recording=True)
+    again.create_contract()
+    assert again.keygen("ML-DSA-44")["fingerprint"] == a
+    again.sign()
+    assert again.verify("signed")["status"] == "VALID"
+    assert again.keygen("ML-DSA-65")["fingerprint"] != a
+
+
+def test_without_recording_keys_are_fresh(session):
+    assert session.state()["recording"] is False
+    session.create_contract()
+    a = session.keygen("ML-DSA-44")["fingerprint"]
+    session.reset()
+    session.create_contract()
+    assert session.keygen("ML-DSA-44")["fingerprint"] != a
+    assert not (session.workdir / "keys").exists()

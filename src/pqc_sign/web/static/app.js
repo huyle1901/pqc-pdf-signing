@@ -27,6 +27,7 @@ const ALGORITHM_NOTES = {
 const ui = {
   state: null,
   algorithms: [],
+  samples: [],
   currentDoc: "original",
   docMode: "text",
   textCache: new Map(),
@@ -131,6 +132,25 @@ async function upload(file) {
   $("#upload").value = "";
 }
 
+async function loadSample(id) {
+  await run("contract", async () => {
+    try {
+      const res = await api("POST", `/api/sample/${encodeURIComponent(id)}`);
+      $("#last-action").textContent = res.detail;
+      ui.currentDoc = "original";
+    } finally {
+      // the picker only prompts; the loaded sample is shown in the document header
+      $("#sample").value = "";
+    }
+  });
+}
+
+function fillSamples() {
+  const select = $("#sample");
+  select.append(el("option", { value: "", text: "Choose a sample document…" }));
+  for (const s of ui.samples) select.append(el("option", { value: s.id, text: s.title, title: s.description }));
+}
+
 async function reset() {
   await run("contract", async () => {
     await api("POST", "/api/reset");
@@ -202,6 +222,8 @@ function renderSteps(st) {
   const fileLabel = $("label.file-button");
   fileLabel.classList.toggle("disabled", ui.busy);
   $("#upload").disabled = ui.busy;
+  $("#sample").disabled = ui.busy;
+  $("#recording-badge").hidden = !(st && st.recording);
   $("#algorithm").disabled = ui.busy || !(st && st.documents.original);
   $("#encoding").disabled = ui.busy || !(st && st.alice);
 
@@ -274,7 +296,13 @@ function renderDocument(st) {
     } else {
       showPageText(ui.currentDoc, version);
     }
-    const name = ui.currentDoc === "original" && st.source_name ? st.source_name : DOC_NAMES[ui.currentDoc];
+    const sample = ui.samples.find((s) => s.id === st.source_sample);
+    const name =
+      ui.currentDoc === "original" && sample
+        ? `Sample: ${sample.title}`
+        : ui.currentDoc === "original" && st.source_name
+          ? st.source_name
+          : DOC_NAMES[ui.currentDoc];
     $("#doc-meta").textContent = `${name} · ${fmtBytes(doc.bytes)}`;
   }
   renderSeal(st);
@@ -518,6 +546,9 @@ async function init() {
     const file = e.target.files[0];
     if (file) upload(file);
   });
+  $("#sample").addEventListener("change", (e) => {
+    if (e.target.value) loadSample(e.target.value);
+  });
   $("#reset").addEventListener("click", reset);
   for (const tab of $$(".doc-tabs [role=tab]")) {
     tab.addEventListener("click", () => {
@@ -546,10 +577,16 @@ async function init() {
     });
   }
 
-  const [state, algs] = await Promise.all([api("GET", "/api/state"), api("GET", "/api/algorithms")]);
+  const [state, algs, samples] = await Promise.all([
+    api("GET", "/api/state"),
+    api("GET", "/api/algorithms"),
+    api("GET", "/api/samples"),
+  ]);
   ui.state = state;
   ui.algorithms = algs.algorithms;
+  ui.samples = samples.samples;
   fillAlgorithms();
+  fillSamples();
   if (state.algorithm) $("#algorithm").value = state.algorithm;
   render();
 }

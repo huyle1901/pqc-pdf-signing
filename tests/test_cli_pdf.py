@@ -342,3 +342,15 @@ def test_module_entry_point_exits_with_main_status(tmp_path, monkeypatch):
     with pytest.warns(RuntimeWarning), pytest.raises(SystemExit) as exc:
         runpy.run_module("pqc_sign.cli", run_name="__main__")
     assert exc.value.code == 1
+
+
+def test_ui_recording_flag_enables_recording_keys(capsys, monkeypatch, tmp_path):
+    import uvicorn
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    served = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: served.update(app=app))
+    code, out = _run(capsys, "ui", "--no-open", "--recording")
+    assert code == 0 and "recording keys" in out.out
+    assert served["app"].state.session.state()["recording"] is True
+    assert (tmp_path / ".pqc-notary-recording" / "keys").is_dir()

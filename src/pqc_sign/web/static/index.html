@@ -17,7 +17,7 @@
         <path d="M13 20.5l4.5 4.5L27 15.5" />
       </svg>
       <div>
-        <h1>PQC Notary</h1>
+        <h1>PQC Notary <span class="badge" id="recording-badge" hidden>Recording keys</span></h1>
         <p class="tagline">Sign a contract with post-quantum signatures, then watch what an attacker can and cannot do.</p>
       </div>
     </div>
@@ -42,6 +42,8 @@
               <input type="file" id="upload" accept="application/pdf,.pdf">
             </label>
           </div>
+          <label class="field" for="sample">Sample data</label>
+          <select id="sample"></select>
           <p class="error" role="alert"></p>
         </li>
 
