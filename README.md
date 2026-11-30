@@ -46,12 +46,12 @@ because liboqs signs hedged. *SLH-DSA lab* takes a real liboqs signature, splits
 hypertree layers and draws the path it takes (try 128s against 128f); flipping one bit turns the
 damaged layer red. *PDF anatomy* is a byte map of the original, signed, tampered and shadowed
 files. Two extra scenes: *shadow update* appends a revision that shows another amount and is
-reported as `MODIFIED_AFTER_SIGNING`; *signing fault* (simulated: one bit of the finished signature is flipped
-before the signer's self-check) and the signer
-refuses to release the PDF (it verifies its own output).
+reported as `MODIFIED_AFTER_SIGNING`; *signing fault* flips one bit of the finished signature
+before the signer's self-check (a simulated fault), and the signer refuses to release the PDF
+because it verifies its own output.
 
 Demo walkthrough: run the six steps, open *Inside the algorithm*, sign the same message twice in the
-ML-DSA lab, switch to SLH-DSA and flip a byte, then open *PDF anatomy* for the signed file and run
+ML-DSA lab, switch to SLH-DSA and flip one bit, then open *PDF anatomy* for the signed file and run
 the shadow scene. The ML-DSA lab uses `dilithium-py` and the SLH-DSA lab a pure-Python FIPS 205
 verifier, for inspection only; benchmark numbers always come from liboqs.
 

@@ -192,8 +192,8 @@ function fillFlipOptions(layers) {
   const d = layers || lab.layers.get($("#slhdsa-alg").value) || 0;
   const keep = select.value;
   select.textContent = "";
-  select.append(el("option", { value: "", text: "No fault" }), el("option", { value: "fors", text: "Flip a byte in FORS" }));
-  for (let i = 0; i < d; i++) select.append(el("option", { value: `layer:${i}`, text: `Flip a byte in layer ${i}` }));
+  select.append(el("option", { value: "", text: "No fault" }), el("option", { value: "fors", text: "Flip one bit in FORS" }));
+  for (let i = 0; i < d; i++) select.append(el("option", { value: `layer:${i}`, text: `Flip one bit in layer ${i}` }));
   select.value = $$("option", select).some((o) => o.value === keep) ? keep : "";
 }
 
