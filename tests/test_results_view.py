@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 
 import pytest
+from _results_fixtures import ALGS, _filesize, _summary, make_run
 
 from pqc_sign import algorithms, plot_generator, results_view
 from pqc_sign.algorithms import core_algorithms
@@ -10,71 +11,6 @@ from pqc_sign.csv_schema import write_csv
 from pqc_sign.rejection import EXPECTED_ITERATIONS
 
 SAMPLE = Path(__file__).resolve().parents[1] / "results" / "sample"
-OPS = ("keygen", "sign", "verify")
-ALGS = {"RSA-2048": "classical", "ML-DSA-44": "ml-dsa", "ML-DSA-65": "ml-dsa"}
-
-
-def _summary(run_id, algs):
-    rows = []
-    for i, (alg, fam) in enumerate(algs.items()):
-        for j, op in enumerate(OPS):
-            rows.append(
-                {
-                    "run_id": run_id, "algorithm": alg, "family": fam, "nist_level": None,
-                    "operation": op, "n": 20 + j, "mean_ms": 1.5 + i + j, "median_ms": 1.0 + i + j,
-                    "stdev_ms": 0.1, "p5_ms": 0.5 + i, "p95_ms": 2.0 + i + j, "min_ms": 0.4,
-                    "max_ms": 3.0, "pk_bytes": 100 + i, "sk_bytes": 200,
-                    "sig_bytes": None if op == "keygen" else 300 + i,
-                    "sig_bytes_min": None, "sig_bytes_max": None,
-                }
-            )  # fmt: skip
-    return rows
-
-
-def _rejections(run_id, counts):
-    rows = []
-    for alg, expected in EXPECTED_ITERATIONS.items():
-        for s, c in enumerate(counts):
-            rows.append(
-                {"run_id": run_id, "algorithm": alg, "sample": s, "iterations": c,
-                 "expected_iterations": expected}
-            )  # fmt: skip
-    return rows
-
-
-def _filesize(run_id):
-    rows = []
-    for it, total in enumerate((1.0, 3.0, 2.0)):
-        rows.append(
-            {"run_id": run_id, "algorithm": "ML-DSA-44", "mode": "pure", "operation": "sign",
-             "file_label": "100KB", "file_bytes": 102408, "iteration": it,
-             "t_read_ms": 0.1 * (it + 1),
-             "t_hash_ms": None, "t_crypto_ms": total - 0.1, "t_total_ms": total}
-        )  # fmt: skip
-    return rows
-
-
-def _bloat(run_id):
-    return [
-        {"run_id": run_id, "input_file": "c.pdf", "algorithm": "ML-DSA-44", "encoding": enc,
-         "original_bytes": 1000, "signed_bytes": 1000 + add, "added_bytes": add,
-         "bloat_pct": add / 10, "sig_raw_bytes": 2420, "sig_encoded_bytes": 3228,
-         "pk_raw_bytes": 1312, "verify_status": "VALID"}
-        for enc, add in (("base64", 5000), ("binary", 4000))
-    ]  # fmt: skip
-
-
-def make_run(root, run_id, created="2026-11-11T01:00:00Z", complete=True, algs=None, counts=None):
-    d = root / run_id
-    d.mkdir(parents=True)
-    env = {"run_id": run_id, "profile": {"name": "quick"}, "timestamp_utc": created, "cpu": "X"}
-    (d / "env.json").write_text(json.dumps(env))
-    write_csv(d / "exp1_summary.csv", _summary(run_id, algs or ALGS))
-    write_csv(d / "exp1_mldsa_rejections.csv", _rejections(run_id, counts or [1, 2, 2, 3, 5]))
-    write_csv(d / "exp2_filesize_impact.csv", _filesize(run_id))
-    if complete:
-        write_csv(d / "exp3_pdf_bloat.csv", _bloat(run_id))
-    return d
 
 
 def test_default_run_is_newest_complete_real_run(tmp_path):
@@ -112,10 +48,10 @@ def test_sample_used_only_without_real_runs_and_flagged(tmp_path):
 
 def test_no_results_raises_key_error(tmp_path):
     assert results_view.list_runs(tmp_path / "missing") == []
-    with pytest.raises(KeyError):
+    with pytest.raises(results_view.UnknownRun):
         results_view.load_run(tmp_path, None)
     make_run(tmp_path, "partial", complete=False)
-    with pytest.raises(KeyError):
+    with pytest.raises(results_view.UnknownRun):
         results_view.load_run(tmp_path, None)
 
 
@@ -148,13 +84,20 @@ def test_rejection_model_is_geometric_with_fips_mean(tmp_path):
     assert set(rej) == set(EXPECTED_ITERATIONS)
     r = rej["ML-DSA-65"]
     assert r["samples"] == 6 and r["expected"] == 5.1
+    assert r["model"] == "geometric, p = 1/E[k] (FIPS 204 Table 1)"
     assert r["mean"] == pytest.approx(sum(counts) / 6)
-    assert r["histogram"][2] == 2 and r["histogram"][4] == 0 and r["histogram"][60] == 1
-    assert sorted(r["histogram"]) == sorted(r["model"]) == list(range(1, 61))
+    rows = r["rows"]
+    assert [x["k"] for x in rows] == list(range(1, 61))
+    assert {x["k"]: x["count"] for x in rows if x["count"]} == {1: 1, 2: 2, 3: 1, 5: 1, 60: 1}
     p = 1 / 5.1
-    assert r["model"][1] == pytest.approx(p)
-    assert r["model"][3] / r["model"][2] == pytest.approx(1 - p)
-    assert sum(k * v for k, v in r["model"].items()) == pytest.approx(5.1, abs=1e-3)
+    expected = [x["model_expected_count"] for x in rows]
+    assert expected[0] == pytest.approx(6 * p)
+    assert expected[2] / expected[1] == pytest.approx(1 - p)
+    assert r["model_tail_count"] == pytest.approx(6 * (1 - p) ** 60)
+    total = sum(expected) + r["model_tail_count"]
+    assert total == pytest.approx(6)  # model mass is conserved
+    mean = sum(x["k"] * x["model_expected_count"] for x in rows) / 6
+    assert mean == pytest.approx(5.1, abs=1e-3)
 
 
 def test_filesize_and_bloat_aggregates(tmp_path):
@@ -188,7 +131,7 @@ def test_missing_algorithms_reported(tmp_path):
 @pytest.mark.parametrize("run_id", ["nope", "../x", "..", "/etc", "r/../r", "ui-screenshots"])
 def test_unknown_or_traversal_run_404(tmp_path, run_id):
     make_run(tmp_path, "r")
-    with pytest.raises(KeyError):
+    with pytest.raises(results_view.UnknownRun):
         results_view.load_run(tmp_path, run_id)
 
 
@@ -218,7 +161,8 @@ def test_committed_sample_shapes():
     runs = results_view.list_runs(SAMPLE.parent)
     sample = next(r for r in runs if r["run_id"] == "sample")
     assert sample == {
-        "run_id": "sample", "created": None, "profile": None, "complete": True, "sample": True
+        "run_id": "sample", "created": None, "profile": None, "complete": True, "sample": True,
+        "missing_files": [],
     }  # fmt: skip
     data = results_view.load_run(SAMPLE.parent, "sample")
     assert math.isfinite(data["size_speed"][0]["sign"]["median_ms"])
@@ -228,3 +172,74 @@ def test_committed_sample_shapes():
     assert set(data["rejections"]) == set(EXPECTED_ITERATIONS)
     assert data["filesize"] and data["bloat"]
     json.dumps(data, allow_nan=False)
+
+
+def test_run_missing_only_rejections_is_listed_not_default(tmp_path):
+    make_run(tmp_path, "done", created="2026-11-10T01:00:00Z")
+    make_run(tmp_path, "newer", created="2026-11-12T01:00:00Z", skip=("exp1_mldsa_rejections.csv",))
+    runs = {r["run_id"]: r for r in results_view.list_runs(tmp_path)}
+    assert runs["newer"]["complete"] is False
+    assert runs["newer"]["missing_files"] == ["exp1_mldsa_rejections.csv"]
+    assert runs["done"]["missing_files"] == []
+    assert results_view.load_run(tmp_path, None)["run"]["run_id"] == "done"
+    data = results_view.load_run(tmp_path, "newer")
+    assert data["rejections"] == {} and data["size_speed"]
+    assert data["missing_files"] == ["exp1_mldsa_rejections.csv"]
+    assert data["run"]["missing_files"] == data["missing_files"]
+
+
+def test_malformed_csv_names_the_file(tmp_path):
+    d = make_run(tmp_path, "r")
+    (d / "exp3_pdf_bloat.csv").write_text("not,the,header\n1,2,3\n")
+    with pytest.raises(results_view.RunDataError, match="exp3_pdf_bloat.csv"):
+        results_view.load_run(tmp_path, "r")
+    d2 = make_run(tmp_path, "r2")
+    rows = _summary("r2", ALGS)
+    rows[0]["median_ms"] = "fast"
+    write_csv(d2 / "exp1_summary.csv", rows)
+    with pytest.raises(results_view.RunDataError, match="exp1_summary.csv"):
+        results_view.load_run(tmp_path, "r2")
+    d3 = make_run(tmp_path, "r3", skip=("exp1_mldsa_rejections.csv",))
+    (d3 / "exp1_mldsa_rejections.csv").write_text(
+        "run_id,algorithm,sample,iterations,expected_iterations\nx,ML-DSA-99,0,3,4\n"
+    )
+    with pytest.raises(results_view.RunDataError, match="ML-DSA-99"):
+        results_view.load_run(tmp_path, "r3")
+
+
+def test_lookup_bug_is_not_reported_as_unknown_run(tmp_path, monkeypatch):
+    make_run(tmp_path, "r")
+
+    def broken(rows):
+        raise KeyError("bug")
+
+    monkeypatch.setattr(results_view, "_size_speed", broken)
+    with pytest.raises(KeyError) as info:
+        results_view.load_run(tmp_path, "r")
+    assert not isinstance(info.value, results_view.UnknownRun)
+
+
+def test_symlinked_run_dirs_are_skipped(tmp_path):
+    results = tmp_path / "results"
+    make_run(results, "real")
+    outside = make_run(tmp_path / "elsewhere", "stolen")
+    (results / "link").symlink_to(outside, target_is_directory=True)
+    assert [r["run_id"] for r in results_view.list_runs(results)] == ["real"]
+    with pytest.raises(results_view.UnknownRun):
+        results_view.load_run(results, "link")
+
+
+def test_split_medians_use_rows_with_a_total(tmp_path):
+    d = make_run(tmp_path, "r")
+    rows = _filesize("r")
+    rows[0]["t_total_ms"] = None
+    rows[0]["t_read_ms"] = 99.0
+    write_csv(d / "exp2_filesize_impact.csv", rows)
+    (row,) = results_view.load_run(tmp_path, "r")["filesize"]
+    assert row["n"] == 3 and row["t_total_ms"] == 2.5 and row["t_read_ms"] == pytest.approx(0.25)
+
+
+def test_families_payload_is_a_copy(tmp_path):
+    make_run(tmp_path, "r")
+    results_view.load_run(tmp_path, "r")["families"]["x"] = "#000"
+    assert "x" not in algorithms.FAMILY_COLORS

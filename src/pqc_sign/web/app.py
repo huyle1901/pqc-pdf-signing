@@ -5,6 +5,7 @@ Run with ``pqc-pdf ui``. Binds to 127.0.0.1 by default; the page makes no extern
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -26,6 +27,8 @@ from pqc_sign.web.session import ROLES, DemoSession, StepError, UploadTooLarge
 
 STATIC_DIR = Path(__file__).parent / "static"
 MAX_JSON_BODY_BYTES = 64 * 1024
+# Package-relative default (repo checkout layout), never the current directory; PQC_RESULTS_DIR
+# overrides it, e.g. for an installed package whose results live elsewhere.
 DEFAULT_RESULTS_DIR = Path(__file__).resolve().parents[3] / "results"
 
 
@@ -84,7 +87,7 @@ def create_app(
     workdir: Path | None = None, recording: bool = False, results_dir: Path | None = None
 ) -> FastAPI:
     workdir = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="pqc-notary-"))
-    results_dir = Path(results_dir) if results_dir else DEFAULT_RESULTS_DIR
+    results_dir = Path(results_dir or os.environ.get("PQC_RESULTS_DIR") or DEFAULT_RESULTS_DIR)
     session = DemoSession(workdir, recording=recording)
     app = FastAPI(title="PQC Notary", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.session = session
@@ -155,8 +158,10 @@ def create_app(
     def results(run: str | None = None):
         try:
             return results_view.load_run(results_dir, run)
-        except KeyError as exc:
-            return JSONResponse({"error": str(exc.args[0])}, status_code=404)
+        except results_view.UnknownRun as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        except results_view.RunDataError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=422)
 
     @app.post("/api/reset")
     def reset() -> dict:

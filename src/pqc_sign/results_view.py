@@ -4,6 +4,14 @@ Every number comes from the run's CSV files. The only computation is limited to 
 counts and the geometric model curve of the ML-DSA rejection-sampling loop. A run directory
 that holds the committed FAKE sample is flagged ``sample`` and is only the default when no real
 run exists. Empty CSV cells become ``None`` so the payload is always valid JSON.
+
+Completeness rule (one place: ``REQUIRED_FILES``): a run is complete when none of those files is
+missing. ``env.json`` is not required for the committed sample, which has none. Missing files are
+reported as ``missing_files`` in the run list and in the payload; an incomplete run is listed but
+never the default, and loads with empty sections for the CSVs it lacks.
+
+Errors: ``UnknownRun`` (a ``LookupError``) is raised only for a run id that is not listed.
+``RunDataError`` (a ``ValueError``) names the file whose content is malformed.
 """
 
 from __future__ import annotations
@@ -19,15 +27,25 @@ from pqc_sign.csv_schema import read_csv
 from pqc_sign.rejection import EXPECTED_ITERATIONS
 
 SAMPLE_DIR = "sample"
-# CSVs the dashboard needs for experiments 1 and 3 (and the exp 2 file-size views).
-REQUIRED_CSVS = (
+# Files that make a run complete: env.json plus the CSVs behind every dashboard view.
+REQUIRED_FILES = (
+    "env.json",
     "exp1_summary.csv",
     "exp1_mldsa_rejections.csv",
     "exp2_filesize_impact.csv",
     "exp3_pdf_bloat.csv",
 )
+MODEL_LABEL = "geometric, p = 1/E[k] (FIPS 204 Table 1)"
 ENV_KEYS = ("machine_model", "cpu", "cores", "memory_bytes", "os", "timestamp_utc")
 _ORDER = {a.name: i for i, a in enumerate(ALGORITHMS)}
+
+
+class UnknownRun(LookupError):
+    """The requested run id is not one of the listed runs."""
+
+
+class RunDataError(ValueError):
+    """A result file is malformed; the message names the file."""
 
 
 def _env(run_dir: Path) -> dict | None:
@@ -43,14 +61,19 @@ def _entry(run_dir: Path) -> dict | None:
     if env is None and not sample:
         return None
     env = env or {}
-    complete = all((run_dir / name).is_file() for name in REQUIRED_CSVS) and (sample or bool(env))
+    missing = [
+        n
+        for n in REQUIRED_FILES
+        if not (run_dir / n).is_file() and not (sample and n == "env.json")
+    ]
     profile = env.get("profile")
     return {
         "run_id": run_dir.name,
         "created": env.get("timestamp_utc"),
         "profile": profile.get("name") if isinstance(profile, dict) else None,
-        "complete": complete,
+        "complete": not missing,
         "sample": sample,
+        "missing_files": missing,
     }
 
 
@@ -59,7 +82,12 @@ def list_runs(results_dir: Path) -> list[dict]:
     results_dir = Path(results_dir)
     if not results_dir.is_dir():
         return []
-    entries = [e for d in results_dir.iterdir() if d.is_dir() and (e := _entry(d))]
+    root = results_dir.resolve()
+    entries = [
+        e
+        for d in results_dir.iterdir()
+        if d.is_dir() and not d.is_symlink() and d.resolve().parent == root and (e := _entry(d))
+    ]
     return sorted(entries, key=lambda e: (e["created"] or "", e["run_id"]), reverse=True)
 
 
@@ -68,12 +96,12 @@ def _pick(runs: list[dict], run_id: str | None) -> dict:
         for r in runs:
             if r["run_id"] == run_id:
                 return r
-        raise KeyError(f"unknown run {run_id!r}")
+        raise UnknownRun(f"unknown run {run_id!r}")
     for want_sample in (False, True):
         for r in runs:
             if r["complete"] and r["sample"] is want_sample:
                 return r
-    raise KeyError("no complete results found")
+    raise UnknownRun("no complete results found")
 
 
 def _num(text: str) -> float | None:
@@ -112,7 +140,7 @@ def _operations(rows: list[dict]) -> list[dict]:
         }
         for r in rows
     ]
-    return sorted(out, key=lambda o: _ORDER.get(o["algorithm"], len(_ORDER)))
+    return sorted(out, key=_order)
 
 
 def _size_speed(rows: list[dict]) -> list[dict]:
@@ -145,17 +173,28 @@ def _rejections(rows: list[dict]) -> dict[str, dict]:
         by_alg[r["algorithm"]].append(int(r["iterations"]))
     out = {}
     for alg in sorted(by_alg, key=lambda a: _ORDER.get(a, len(_ORDER))):
+        if alg not in EXPECTED_ITERATIONS:
+            raise ValueError(f"unknown ML-DSA parameter set {alg!r}")
         counts = by_alg[alg]
+        n = len(counts)
         expected = EXPECTED_ITERATIONS[alg]
         top = max(counts)
         tally = Counter(counts)
         p = 1 / expected
         out[alg] = {
-            "samples": len(counts),
+            "samples": n,
             "mean": statistics.fmean(counts),
             "expected": expected,
-            "histogram": {k: tally.get(k, 0) for k in range(1, top + 1)},
-            "model": {k: (1 - p) ** (k - 1) * p for k in range(1, top + 1)},
+            "model": MODEL_LABEL,
+            "rows": [
+                {
+                    "k": k,
+                    "count": tally.get(k, 0),
+                    "model_expected_count": n * (1 - p) ** (k - 1) * p,
+                }
+                for k in range(1, top + 1)
+            ],
+            "model_tail_count": n * (1 - p) ** top,  # expected signatures needing more than top
         }
     return out
 
@@ -170,7 +209,9 @@ def _filesize(rows: list[dict]) -> list[dict]:
         return statistics.median(values) if values else None
 
     out = []
-    for (alg, mode, op, label), sel in groups.items():
+    for (alg, mode, op, label), group in groups.items():
+        # the read/hash/crypto split uses exactly the rows that have a total
+        sel = [r for r in group if _num(r["t_total_ms"]) is not None] or group
         out.append(
             {
                 "algorithm": alg,
@@ -178,14 +219,14 @@ def _filesize(rows: list[dict]) -> list[dict]:
                 "operation": op,
                 "file_label": label,
                 "file_bytes": _int(sel[0]["file_bytes"]),
-                "n": len(sel),
+                "n": len(group),
                 "t_total_ms": med(sel, "t_total_ms"),
                 "t_read_ms": med(sel, "t_read_ms"),
                 "t_hash_ms": med(sel, "t_hash_ms"),
                 "t_crypto_ms": med(sel, "t_crypto_ms"),
             }
         )
-    return sorted(out, key=lambda o: _ORDER.get(o["algorithm"], len(_ORDER)))
+    return sorted(out, key=_order)
 
 
 def _bloat(rows: list[dict]) -> list[dict]:
@@ -201,27 +242,36 @@ def _bloat(rows: list[dict]) -> list[dict]:
         }
         for r in rows
     ]
-    return sorted(out, key=lambda o: _ORDER.get(o["algorithm"], len(_ORDER)))
+    return sorted(out, key=_order)
+
+
+def _section(run_dir: Path, name: str, build):
+    """Read one CSV and build its section; malformed content becomes a RunDataError."""
+    try:
+        return build(_rows(run_dir, name))
+    except (ValueError, TypeError) as exc:
+        raise RunDataError(f"{name}: {exc}") from exc
 
 
 def load_run(results_dir: Path, run_id: str | None) -> dict:
     """Dashboard payload for one run (default: newest complete real run, else the sample).
 
-    ``run_id`` must be one of :func:`list_runs`; anything else raises ``KeyError``.
+    ``run_id`` must be one of :func:`list_runs`; anything else raises :class:`UnknownRun`.
     """
     results_dir = Path(results_dir)
     entry = _pick(list_runs(results_dir), run_id)
     run_dir = results_dir / entry["run_id"]
-    summary = _rows(run_dir, "exp1_summary.csv")
+    summary = _section(run_dir, "exp1_summary.csv", list)
     present = {r["algorithm"] for r in summary}
     env = _env(run_dir) or {}
     return {
         "run": {**entry, **{k: env[k] for k in ENV_KEYS if k in env}},
-        "families": FAMILY_COLORS,
-        "size_speed": _size_speed(summary),
-        "operations": _operations(summary),
-        "rejections": _rejections(_rows(run_dir, "exp1_mldsa_rejections.csv")),
-        "filesize": _filesize(_rows(run_dir, "exp2_filesize_impact.csv")),
-        "bloat": _bloat(_rows(run_dir, "exp3_pdf_bloat.csv")),
+        "families": dict(FAMILY_COLORS),
+        "size_speed": _section(run_dir, "exp1_summary.csv", _size_speed),
+        "operations": _section(run_dir, "exp1_summary.csv", _operations),
+        "rejections": _section(run_dir, "exp1_mldsa_rejections.csv", _rejections),
+        "filesize": _section(run_dir, "exp2_filesize_impact.csv", _filesize),
+        "bloat": _section(run_dir, "exp3_pdf_bloat.csv", _bloat),
+        "missing_files": entry["missing_files"],
         "missing_algorithms": [a.name for a in core_algorithms() if a.name not in present],
     }
