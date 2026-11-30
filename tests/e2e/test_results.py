@@ -579,3 +579,46 @@ def test_standards_failure_is_retried_on_the_next_visit(results_server, browser,
     page.wait_for_function("document.querySelectorAll('#standards-table tbody tr').length > 0")
     assert page.inner_text("#standards-error") == ""
     page.close()
+
+
+def _label_boxes(page) -> list[dict]:
+    return page.locator("#chart-size-speed .point-label").evaluate_all(
+        "els => els.map(e => { const b = e.getBoundingClientRect();"
+        " return {t: e.textContent, x0: b.left, y0: b.top, x1: b.right, y1: b.bottom}; })"
+    )
+
+
+def _assert_every_mark_labelled(page) -> None:
+    n_marks = page.locator("#chart-size-speed .mark").count()
+    boxes = _label_boxes(page)
+    assert n_marks > 0
+    assert len(boxes) == n_marks, f"{len(boxes)} labels for {n_marks} marks"
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1 :]:
+            apart = a["x1"] <= b["x0"] + 1 or b["x1"] <= a["x0"] + 1
+            apart = apart or a["y1"] <= b["y0"] + 1 or b["y1"] <= a["y0"] + 1
+            assert apart, f"labels overlap: {a['t']} / {b['t']}"
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1440, 900), (1920, 1080), (1024, 768)])
+def test_every_scatter_mark_has_a_label_on_the_newest_real_run(server, browser, size):
+    page, errors, foreign = _open(browser, server, size)
+    _assert_every_mark_labelled(page)
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_crowded_scatter_still_labels_every_mark(results_server, browser, tmp_path):
+    algs = {f"Crowded-Algorithm-{i}": "ml-dsa" for i in range(12)}
+    d = make_run(tmp_path, "run", algs=algs)
+    rows = _summary("run", algs)
+    for r in rows:  # nearly identical coordinates for every algorithm
+        r["mean_ms"] = 2.0 + 0.001 * int(r["algorithm"].rsplit("-", 1)[1])
+        if r["operation"] == "sign":
+            r["sig_bytes"] = 2420 + int(r["algorithm"].rsplit("-", 1)[1])
+    write_csv(d / "exp1_summary.csv", rows)
+    for size in ((1280, 720), (1920, 1080)):
+        page, errors, foreign = _open(browser, results_server(tmp_path), size)
+        _assert_every_mark_labelled(page)
+        assert errors == [] and foreign == []
+        page.close()
