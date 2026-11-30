@@ -12,7 +12,7 @@ import re
 import pytest
 from pypdf import PdfWriter
 
-from ._helpers import click, idle, open_demo, watch
+from ._helpers import click, hold_fetch, idle, open_demo, release_fetch, wait_held, watch
 
 pytest.importorskip("playwright.sync_api")
 
@@ -383,20 +383,13 @@ def test_lab_error_shown_inline_and_busy_does_not_block_story(server, browser):
     assert "too long" in page.inner_text("#panel-mldsa > .error")
 
     page.fill("#mldsa-msg", "hello")
-    page.evaluate(
-        """() => {
-            const original = window.fetch;
-            window.fetch = (...args) =>
-                new Promise((resolve) => setTimeout(() => resolve(original(...args)), 800));
-        }"""
-    )
+    hold_fetch(page)
     page.get_by_role("button", name="Sign with the reference implementation").click()
-    busy, disabled, story = page.evaluate(
-        """() => [document.getElementById('panel-mldsa').getAttribute('aria-busy'),
-                  document.querySelector('#mldsa-form button').disabled,
-                  document.body.getAttribute('aria-busy')]"""
-    )
-    assert busy == "true" and disabled is True and story != "true"
+    wait_held(page)  # the request is now provably in flight
+    assert page.get_attribute("#panel-mldsa", "aria-busy") == "true"
+    assert page.locator("#mldsa-form button").is_disabled()
+    assert page.get_attribute("body", "aria-busy") != "true"
+    release_fetch(page)
     _lab_idle(page, "panel-mldsa")
     assert page.inner_text("#panel-mldsa > .error") == ""
     assert page.locator("#mldsa-result tr.attempt").count() >= 1
@@ -486,19 +479,32 @@ def test_anatomy_latest_selection_wins(server, browser):
     page.get_by_role("tab", name="PDF anatomy").click()
     _lab_idle(page, "panel-anatomy")
     assert page.input_value("#anatomy-doc") == "shadowed"
-    # the first request is slow and resolves after the second one
+    # the first request is held by the test and resolves after the second one
     page.evaluate(
         """() => {
             const original = window.fetch;
-            window.fetch = (url, ...rest) => url.includes('/api/anatomy/signed')
-                ? new Promise((resolve) => setTimeout(() => resolve(original(url, ...rest)), 1000))
-                : original(url, ...rest);
+            let release;
+            const gate = new Promise((resolve) => { release = resolve; });
+            let held = false;
+            window.__gateOpen = release;
+            window.__served = 0;
+            window.fetch = (url, ...rest) => {
+                if (!url.includes('/api/anatomy/')) return original(url, ...rest);
+                if (!held) {
+                    held = true;
+                    return gate.then(() => original(url, ...rest))
+                        .finally(() => { window.__staleDone = true; });
+                }
+                return original(url, ...rest).finally(() => { window.__served += 1; });
+            };
         }"""
     )
-    with page.expect_response(lambda r: "/api/anatomy/signed" in r.url):
-        page.select_option("#anatomy-doc", "signed")
-        page.select_option("#anatomy-doc", "original")
-        _lab_idle(page, "panel-anatomy")
+    page.select_option("#anatomy-doc", "signed")  # request 1: held
+    page.select_option("#anatomy-doc", "original")  # request 2: goes through
+    page.wait_for_function("window.__served === 1")
+    page.evaluate("window.__gateOpen()")  # the stale response now arrives, after the newer one
+    page.wait_for_function("window.__staleDone === true")
+    _lab_idle(page, "panel-anatomy")
     assert page.input_value("#anatomy-doc") == "original"
     assert page.get_attribute("#anatomy-result", "data-role") == "original"
     assert page.locator("#anatomy-result .bytebar .seg").count() == 1

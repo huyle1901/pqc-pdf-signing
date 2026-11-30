@@ -8,8 +8,8 @@ from __future__ import annotations
 import pytest
 
 from ._helpers import click as _click
+from ._helpers import hold_fetch, open_demo, release_fetch, wait_held, watch
 from ._helpers import idle as _idle
-from ._helpers import open_demo, watch
 
 pytest.importorskip("playwright.sync_api")
 
@@ -81,21 +81,12 @@ def test_buttons_disabled_while_busy(server, browser):
     page.goto(server)
     page.wait_for_load_state("networkidle")
     open_demo(page)
-    # Delay every API call inside the page (never block Playwright itself), then read the
-    # busy state in the same tick as the click, so the check cannot race the response.
-    page.evaluate(
-        """() => {
-            const original = window.fetch;
-            window.fetch = (...args) =>
-                new Promise((resolve) => setTimeout(() => resolve(original(...args)), 800));
-        }"""
-    )
+    hold_fetch(page)
     page.get_by_role("button", name="Create sample contract").click()
-    busy, disabled = page.evaluate(
-        """() => [document.body.getAttribute('aria-busy'),
-                  document.querySelector('[data-action=contract]').disabled]"""
-    )
-    assert busy == "true" and disabled is True
+    wait_held(page)  # the request is now provably in flight
+    assert page.get_attribute("body", "aria-busy") == "true"
+    assert page.locator("[data-action=contract]").is_disabled()
+    release_fetch(page)
     _idle(page)
     assert page.get_by_role("button", name="Create sample contract").is_enabled()
     page.close()
