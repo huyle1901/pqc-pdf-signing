@@ -52,6 +52,19 @@ function fmtNum(v, digits) {
   return v == null ? "–" : v.toLocaleString("en-US", { maximumFractionDigits: digits });
 }
 
+function fmtPct(share) {
+  return `${(share * 100).toFixed(1)}%`;
+}
+
+// Signed growth; a missing value is a dash, never "+–".
+function plusBytes(v) {
+  return v == null ? "–" : `+${fmtBytes(v)}`;
+}
+
+function plusPct(v) {
+  return v == null ? "–" : `+${fmtNum(v, 1)}%`;
+}
+
 function fmtAxisMs(v) {
   return v.toLocaleString("en-US", { maximumFractionDigits: 4 });
 }
@@ -304,10 +317,11 @@ function renderBloat() {
   const marks = shown.map((b) => ({
     label: b.algorithm,
     data: { label: b.algorithm, encoding: b.encoding, added: b.added_bytes },
-    valueText: b.added_bytes == null ? "" : `+${fmtBytes(b.added_bytes)}`,
-    readout: `${b.algorithm}, ${b.encoding}: +${fmtBytes(b.added_bytes)} added to the ${fmtBytes(b.original_bytes)} file ` +
-      `(+${fmtNum(b.bloat_pct, 1)}%); the signed file verifies as ${b.verify_status}.`,
-    row: [b.algorithm, b.encoding, `+${fmtBytes(b.added_bytes)}`, `+${fmtNum(b.bloat_pct, 1)}%`, b.verify_status],
+    noteLabel: `${b.algorithm} (${b.encoding})`,
+    valueText: plusBytes(b.added_bytes),
+    readout: `${b.algorithm}, ${b.encoding}: ${plusBytes(b.added_bytes)} added to the ${fmtBytes(b.original_bytes)} file ` +
+      `(${plusPct(b.bloat_pct)}); the signed file verifies as ${b.verify_status}.`,
+    row: [b.algorithm, b.encoding, plusBytes(b.added_bytes), plusPct(b.bloat_pct), b.verify_status],
     shapes: [{ type: "bar", cat: b.algorithm, slot: Math.max(encodings.indexOf(b.encoding), 0), to: b.added_bytes, cls: `enc-${b.encoding}`, value: true }],
   }));
   Charts.render(chartHost("bloat"), {
@@ -399,20 +413,27 @@ function renderFilesize() {
         y: { type: "band", categories: inFile.map((f) => `${f.algorithm} · ${f.mode}`), slots: 2 },
         marks: inFile.map((f) => {
           const name = `${f.algorithm} · ${f.mode}`;
-          const hash = f.t_hash_ms ?? 0;
-          const shapes = [{ type: "bar", cat: name, from: hash, to: hash + (f.t_crypto_ms ?? 0), cls: "part-crypto" }];
-          if (f.t_hash_ms) shapes.unshift({ type: "bar", cat: name, from: 0, to: f.t_hash_ms, cls: "part-hash" });
-          shapes[shapes.length - 1].value = true;
+          const total = f.t_total_ms;
+          const share = f.hash_share;
+          // The bar is the median total, split by the median share of hashing in each run.
+          const shapes = share == null
+            ? [{ type: "bar", cat: name, to: total, cls: "part-unknown", value: true }]
+            : [
+              { type: "bar", cat: name, from: 0, to: total * share, cls: "part-hash" },
+              { type: "bar", cat: name, from: total * share, to: total, cls: "part-crypto", value: true },
+            ].filter((b, i) => i === 1 || share > 0);
           if (f.t_read_ms != null) shapes.push({ type: "bar", cat: name, slot: 1, size: 0.55, from: 0, to: f.t_read_ms, cls: "part-read" });
-          // a row without a total is not drawn (the chart helper skips a shape with no value)
-          if (f.t_total_ms == null) shapes.push({ type: "bar", cat: name, to: null });
+          const split = share == null
+            ? "the hashing share is not recorded"
+            : `hashing is a median ${fmtPct(share)} of each ${noun}`;
           return {
             label: name,
-            data: { label: name, file: label, total: f.t_total_ms, hash: f.t_hash_ms, crypto: f.t_crypto_ms, read: f.t_read_ms },
-            valueText: fmtMs(f.t_total_ms),
-            readout: `${name}, ${label} file, ${noun}: total ${fmtMs(f.t_total_ms)} = application hashing ${fmtMs(f.t_hash_ms)} + library call ` +
-              `${fmtMs(f.t_crypto_ms)}; reading the file took ${fmtMs(f.t_read_ms)} (not in the total); n = ${fmtNum(f.n, 0)}.`,
-            row: [name, label, fmtMs(f.t_total_ms), fmtMs(f.t_hash_ms), fmtMs(f.t_crypto_ms), fmtMs(f.t_read_ms), fmtNum(f.n, 0)],
+            data: { label: name, file: label, total, share, read: f.t_read_ms },
+            valueText: fmtMs(total),
+            readout: `${name}, ${label} file: median total ${fmtMs(total)}; ${split}. ` +
+              `Medians of the parts: hashing ${fmtMs(f.t_hash_ms)}, library call ${fmtMs(f.t_crypto_ms)}, ` +
+              `reading the file ${fmtMs(f.t_read_ms)} (not in the total); n = ${fmtNum(f.n, 0)}.`,
+            row: [name, label, fmtMs(total), share == null ? "–" : fmtPct(share), fmtMs(f.t_hash_ms), fmtMs(f.t_crypto_ms), fmtMs(f.t_read_ms), fmtNum(f.n, 0)],
             shapes,
           };
         }),
@@ -422,20 +443,24 @@ function renderFilesize() {
   Charts.render(chartHost("filesize"), {
     id: "filesize",
     title: "Document size and signing time",
-    summary: `Median ${noun} time for 100 KB, 5 MB and 50 MB documents, split into application hashing and the library call ` +
-      "(exp2_filesize_impact.csv). Each panel has its own time axis. The label is the median total.",
+    summary: `Median total ${noun} time for 100 KB, 5 MB and 50 MB documents (exp2_filesize_impact.csv). Each bar is ` +
+      `the median total, split by the median share of application hashing in each ${noun}. Each panel has its own time axis.`,
     sample: p && p.run.sample,
     controls: [results.controls.fileOp],
     legend: [
       { kind: "bar", cls: "part-hash", label: "Application hashing (app-prehash)" },
       { kind: "bar", cls: "part-crypto", label: "Library sign or verify call" },
-      { kind: "bar", cls: "part-read", thin: true, label: "Reading the file (reference, not in the total)" },
+      { kind: "bar", cls: "part-read", thin: true, label: "Reading the file (median, not in the total)" },
     ],
-    notes: ["In pure and hash-slh-dsa modes the library hashes the document itself, so that time is inside the library call."],
+    notes: [
+      "In pure and hash-slh-dsa modes the library hashes the document itself, so that time is inside the library call.",
+      "The table lists the median total, the median hashing share and, separately, the median of each part; medians of the parts need not add up to the median total.",
+    ],
     empty: emptyReason("filesize"),
     columns: [
-      { label: "Algorithm · mode" }, { label: "File" }, { label: "Total", num: true }, { label: "Hashing", num: true },
-      { label: "Library call", num: true }, { label: "Read", num: true }, { label: "n", num: true },
+      { label: "Algorithm · mode" }, { label: "File" }, { label: "Median total", num: true },
+      { label: "Median hashing share", num: true }, { label: "Median hashing", num: true },
+      { label: "Median library call", num: true }, { label: "Median read", num: true }, { label: "n", num: true },
     ],
     panels,
   });
@@ -447,6 +472,7 @@ function renderResults() {
   renderBloat();
   renderRejections();
   renderFilesize();
+  paintFamilyDots();
 }
 
 // ------------------------------------------------------------------ standards
@@ -485,7 +511,8 @@ function standardsRow(a) {
   }
   const level = fact.nist_category == null ? "no NIST category" : `NIST category ${fact.nist_category}`;
   return el("tr", { "data-alg": a.name, "data-family": a.family, class: `family-${a.family}` },
-    el("th", { scope: "row", class: "alg" }, a.name, el("span", { class: "family", text: `${RESULT_FAMILIES[a.family] || a.family} · ${level}` })),
+    el("th", { scope: "row", class: "alg" }, a.name,
+      el("span", { class: "family" }, el("span", { class: "fam-dot", "aria-hidden": "true" }), `${RESULT_FAMILIES[a.family] || a.family} · ${level}`)),
     etsiCell, rfcCell, cnsaCell, noteCell);
 }
 
@@ -494,7 +521,18 @@ function renderStandards() {
   body.replaceChildren(...results.algorithms.filter((a) => results.standards.algorithms[a.name]).map(standardsRow));
   $("#standards-sources").replaceChildren(...results.standards.sources.map((s) =>
     el("li", {}, el("span", { class: "src-name", text: s.name }), el("cite", { text: s.url_text }))));
+  paintFamilyDots();
   filterStandards();
+}
+
+// Family markers use the palette of the results payload, the same colours as the charts.
+function paintFamilyDots() {
+  const palette = results.payload ? results.payload.families : {};
+  for (const dot of document.querySelectorAll("#standards-table tbody .fam-dot")) {
+    const colour = palette[dot.closest("tr").dataset.family];
+    dot.style.background = colour || "";
+    dot.hidden = !colour;
+  }
 }
 
 function filterStandards() {

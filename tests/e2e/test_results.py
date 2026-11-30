@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from _results_fixtures import _summary, make_run
+from _results_fixtures import _bloat, _summary, make_run
 
 import pqc_sign.web as web
 from pqc_sign.csv_schema import write_csv
@@ -133,6 +133,32 @@ def test_results_charts_match_api(server, browser):
         (f["file_label"], f"{f['algorithm']} · {f['mode']}", f["t_total_ms"]) for f in sign_rows
     )
     assert len(_table_labels(page, "filesize")) == len(marks)
+    # each bar is drawn to the median total and split by the median hashing share
+    bars = page.locator("#chart-filesize .chart-panel").evaluate_all(
+        """ps => ps.map(p => [...p.querySelectorAll('.mark')].map(m => {
+          const r = [...m.querySelectorAll('rect.shape:not(.part-read)')].map(e => e.getBBox());
+          const hash = m.querySelector('rect.part-hash');
+          return {total: +m.dataset.total, share: m.dataset.share,
+                  len: Math.max(...r.map(b => b.x + b.width)) - Math.min(...r.map(b => b.x)),
+                  hash: hash ? hash.getBBox().width : 0};
+        }))"""
+    )
+    for panel in bars:
+        longest = max(panel, key=lambda b: b["total"])  # tiny bars get a 1 px minimum width
+        scale = longest["len"] / longest["total"]
+        for b in panel:
+            assert b["len"] == pytest.approx(b["total"] * scale, abs=1.5)
+            if b["share"] not in ("", "null", None):
+                assert b["hash"] == pytest.approx(b["len"] * float(b["share"]), abs=1.5)
+    by_name = {(f["file_label"], f"{f['algorithm']} · {f['mode']}"): f for f in sign_rows}
+    page.locator("#chart-filesize .mark").first.focus()
+    first = _marks(page, "filesize")[0]
+    row = by_name[(first["file"], first["label"])]
+    text = _readout(page, "filesize")
+    assert f"median total {_fmt(page, 'fmtMs', row['t_total_ms'])}" in text
+    if row["hash_share"] is not None:
+        pct = page.evaluate("v => (v * 100).toFixed(1)", row["hash_share"])
+        assert f"hashing is a median {pct}% of each signing" in text
 
     # 4. PDF growth: base64 and binary bar per algorithm for the selected input file
     file = page.input_value("#bloat-file")
@@ -209,8 +235,9 @@ def test_run_picker_switches_data(results_server, browser, tmp_path):
     page.select_option("#results-run", "run-new")
     _loaded(page, "run-new")
     assert len(held) == 1
-    held[0].continue_()  # the stale answer arrives last
-    page.wait_for_timeout(300)
+    with page.expect_response("**/api/results?run=sample"):
+        held[0].continue_()  # the stale answer arrives last
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => setTimeout(r)))")
     assert page.locator("#view-results").get_attribute("data-run") == "run-new"
     assert page.locator("#results-sample").is_hidden()
     assert page.input_value("#results-run") == "run-new"
@@ -242,6 +269,15 @@ def test_standards_panel_rows_match_json(server, browser):
             assert fact["etsi_ades"]["qualifier"] in text
         if "project_fact" in fact:
             assert fact["project_fact"]["text"] in text
+    # family markers take their colour from the payload palette
+    palette = _payload(page, server)["families"]
+    dots = page.locator("#standards-table tbody tr").evaluate_all(
+        "rs => rs.map(r => [r.dataset.family, getComputedStyle(r.querySelector('.fam-dot'))"
+        ".backgroundColor])"
+    )
+    for family, colour in dots:
+        want = palette[family].lstrip("#")
+        assert colour == "rgb({}, {}, {})".format(*(int(want[i : i + 2], 16) for i in (0, 2, 4)))
     sources = page.inner_text("#standards-sources")
     for s in STANDARDS["sources"]:
         assert s["name"] in sources and s["url_text"] in sources
@@ -309,6 +345,11 @@ def test_missing_rejections_shows_empty_state(results_server, browser, tmp_path)
         if r["algorithm"] == "RSA-2048" and r["operation"] == "sign":
             r["median_ms"] = 0.0
     write_csv(tmp_path / "partial" / "exp1_summary.csv", rows)
+    # a growth row without a value is shown as a dash, never as "+–"
+    bloat = _bloat("partial")
+    bloat[1]["added_bytes"] = None
+    bloat[1]["bloat_pct"] = None
+    write_csv(tmp_path / "partial" / "exp3_pdf_bloat.csv", bloat)
     url = results_server(tmp_path)
     page, errors, foreign = _open(browser, url)
     assert page.locator("#view-results").get_attribute("data-run") == "full"
@@ -321,6 +362,11 @@ def test_missing_rejections_shows_empty_state(results_server, browser, tmp_path)
     assert chart.locator(".table-toggle").is_disabled()
     assert "exp1_mldsa_rejections.csv" in page.inner_text("#run-missing")
     assert [m["label"] for m in _marks(page, "size-speed")] == ["ML-DSA-44"]
+    growth = page.locator("#chart-bloat")
+    assert growth.locator(".mark").count() == 1
+    assert "binary" in growth.locator(".chart-note").inner_text()
+    _table_labels(page, "bloat")
+    assert "+–" not in growth.inner_text()
     note = page.inner_text("#chart-size-speed .chart-note")
     assert "RSA-2048" in note and "log scale" in note
     assert errors == [] and foreign == []
@@ -343,12 +389,16 @@ def test_malformed_run_shows_the_error(results_server, browser, tmp_path):
     page.close()
 
 
-@pytest.mark.parametrize("size", [(390, 844), (1280, 720)])
+@pytest.mark.parametrize("size", [(390, 844), (1280, 720), (1440, 900)])
 def test_results_fit_the_viewport_width(server, browser, size):
     page, errors, _ = _open(browser, server, size)
     settle(page)
     overflow = page.evaluate("document.documentElement.scrollWidth - innerWidth")
     assert overflow <= 0
+    cue = page.locator("#standards .scroll-cue")
+    assert cue.is_visible() is (size[0] < 1100)
+    if cue.is_visible():
+        assert "Scroll sideways" in cue.inner_text()
     widths = page.locator("#view-results svg").evaluate_all(
         "els => els.map(e => e.getBoundingClientRect().right)"
     )

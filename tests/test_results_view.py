@@ -239,6 +239,27 @@ def test_split_medians_use_rows_with_a_total(tmp_path):
     assert row["n"] == 3 and row["t_total_ms"] == 2.5 and row["t_read_ms"] == pytest.approx(0.25)
 
 
+def test_hash_share_is_the_median_ratio_of_the_same_rows(tmp_path):
+    d = make_run(tmp_path, "r")
+    rows = _filesize("r")  # totals 1.0, 3.0, 2.0
+    for r, h in zip(rows, (0.5, 0.3, 1.5), strict=True):
+        r["t_hash_ms"] = h
+        r["t_crypto_ms"] = r["t_total_ms"] - h
+    rows.append({**rows[0], "iteration": 3, "t_total_ms": None, "t_hash_ms": 9.0})
+    rows.append({**rows[0], "iteration": 4, "t_total_ms": 0.0, "t_hash_ms": 0.0})
+    write_csv(d / "exp2_filesize_impact.csv", rows)
+    (row,) = results_view.load_run(tmp_path, "r")["filesize"]
+    # shares 0.5, 0.1, 0.75 of the rows with a positive total; the row without one is ignored
+    assert row["hash_share"] == pytest.approx(0.5)
+    assert row["n"] == 5 and row["t_total_ms"] == pytest.approx(1.5)
+
+
+def test_hash_share_is_none_without_hash_times(tmp_path):
+    make_run(tmp_path, "r")  # the fixture leaves t_hash_ms empty
+    (row,) = results_view.load_run(tmp_path, "r")["filesize"]
+    assert row["hash_share"] is None
+
+
 def test_families_payload_is_a_copy(tmp_path):
     make_run(tmp_path, "r")
     results_view.load_run(tmp_path, "r")["families"]["x"] = "#000"

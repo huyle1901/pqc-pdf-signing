@@ -445,7 +445,7 @@ const Charts = (() => {
   // render(host, def) shows a chart in host, keeping the figure (and the focus on its controls)
   // when host already shows a chart of the same id. def = {id, title, summary, sample, controls,
   // legend, empty, notes, columns, panels: [{key, title, stat, note, plot: {caption, x, y,
-  // marks, overlays, aspect}}]}; each mark = {label, readout, row, data, shapes, text, valueText}.
+  // marks, overlays, aspect}}]}; each mark = {label, noteLabel, readout, row, data, shapes, text, valueText}.
   function render(host, def) {
     let st = live.get(host);
     if (!st || st.id !== def.id) {
@@ -473,7 +473,7 @@ const Charts = (() => {
         ? bandScale((p.plot.y.type === "band" ? p.plot.y : p.plot.x).categories, 0, 1) : { index: new Map() };
       const marks = p.plot.marks.filter((m) => {
         const why = invalidReason(m, p.plot, cats);
-        if (why) skipped[why].push(m.label);
+        if (why) skipped[why].push(m.noteLabel || m.label);
         return !why;
       });
       return { ...p, marks };

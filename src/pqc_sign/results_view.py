@@ -1,9 +1,10 @@
 """Read-only view of benchmark result directories for the web dashboard (design spec S10).
 
 Every number comes from the run's CSV files. The only computation is limited to medians, means,
-counts and the geometric model curve of the ML-DSA rejection-sampling loop. A run directory
-that holds the committed FAKE sample is flagged ``sample`` and is only the default when no real
-run exists. Empty CSV cells become ``None`` so the payload is always valid JSON.
+counts, the per-row hashing share of exp2 (median of t_hash / t_total) and the geometric model
+curve of the ML-DSA rejection-sampling loop. A run directory that holds the committed FAKE
+sample is flagged ``sample`` and is only the default when no real run exists. Empty CSV cells
+become ``None`` so the payload is always valid JSON.
 
 Completeness rule (one place: ``REQUIRED_FILES``): a run is complete when none of those files is
 missing. ``env.json`` is not required for the committed sample, which has none. Missing files are
@@ -208,9 +209,20 @@ def _filesize(rows: list[dict]) -> list[dict]:
         values = [v for r in sel if (v := _num(r[column])) is not None]
         return statistics.median(values) if values else None
 
+    def share(sel: list[dict]) -> float | None:
+        """Median over rows of t_hash / t_total (rows with a positive total and a hash time)."""
+        values = [
+            h / t
+            for r in sel
+            if (t := _num(r["t_total_ms"])) is not None
+            and t > 0
+            and (h := _num(r["t_hash_ms"])) is not None
+        ]
+        return statistics.median(values) if values else None
+
     out = []
     for (alg, mode, op, label), group in groups.items():
-        # the read/hash/crypto split uses exactly the rows that have a total
+        # the read/hash/crypto medians and the hash share use exactly the rows that have a total
         sel = [r for r in group if _num(r["t_total_ms"]) is not None] or group
         out.append(
             {
@@ -221,6 +233,7 @@ def _filesize(rows: list[dict]) -> list[dict]:
                 "file_bytes": _int(sel[0]["file_bytes"]),
                 "n": len(group),
                 "t_total_ms": med(sel, "t_total_ms"),
+                "hash_share": share(sel),
                 "t_read_ms": med(sel, "t_read_ms"),
                 "t_hash_ms": med(sel, "t_hash_ms"),
                 "t_crypto_ms": med(sel, "t_crypto_ms"),

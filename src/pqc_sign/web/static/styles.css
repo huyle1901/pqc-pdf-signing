@@ -1057,6 +1057,7 @@ body[aria-busy="true"] { cursor: progress; }
 .swatch-svg rect.shape { stroke: none; }
 .shape.enc-base64, .shape.part-crypto { fill: var(--seg-1); }
 .shape.enc-binary, .shape.part-hash { fill: var(--control); }
+.chart-svg .shape.part-unknown { fill: var(--seg-4); stroke: var(--control); stroke-width: 1.5; }
 .chart-svg .shape.part-read, .swatch-svg .shape.part-read { fill: var(--paper); stroke: var(--control); stroke-width: 1.5; }
 .overlay.model polyline { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .overlay.model circle { fill: var(--ink); stroke: var(--paper); stroke-width: 1.5; }
@@ -1098,10 +1099,9 @@ body[aria-busy="true"] { cursor: progress; }
 #standards-table td, #standards-table tbody th { white-space: normal; vertical-align: top; overflow-wrap: anywhere; }
 #standards-table tbody th { position: static; color: var(--ink); font-weight: 700; }
 #standards-table tbody th .family { display: block; margin-top: 0.15rem; font-weight: 400; font-size: var(--fs-xs); color: var(--muted); }
-#standards-table tr.family-classical > th { border-left: 4px solid var(--rule-strong); }
-#standards-table tr.family-ml-dsa > th { border-left: 4px solid var(--ink); }
-#standards-table tr.family-slh-dsa > th { border-left: 4px solid var(--valid); }
-#standards-table tr.family-hybrid > th { border-left: 4px solid var(--untrusted); }
+.fam-dot { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.35rem; border-radius: 50%; vertical-align: -0.05rem; }
+.scroll-cue { display: none; margin-top: 0.75rem; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+@media (max-width: 1140px) { .scroll-cue { display: block; } }
 .chip {
   display: inline-block; padding: 0.05rem 0.6rem; border: 1.5px solid currentColor; border-radius: 999px;
   font-weight: 750; font-size: var(--fs-xs); white-space: nowrap;
