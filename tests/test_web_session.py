@@ -883,3 +883,21 @@ def test_recording_store_tightens_an_existing_directory_and_drops_leftovers(tmp_
     DemoSession(tmp_path / "ws", recording=True)
     assert keys.stat().st_mode & 0o777 == 0o700
     assert not list(keys.glob(".tmp-*"))
+
+
+def test_document_reports_whether_it_has_the_demo_amount(session, tmp_path):
+    assert session.state()["document"] == {"has_demo_amount": False}
+    session.create_contract()
+    assert session.state()["document"] == {"has_demo_amount": True}
+    pdf = make_synthetic_pdf(tmp_path / "u.pdf", 20_000)
+    session.upload("invoice.pdf", pdf.read_bytes())
+    assert session.state()["document"] == {"has_demo_amount": False}
+    session.load_sample("invoice")
+    from pqc_sign.fixtures import CONTRACT_AMOUNT
+    from pqc_sign.pdf_signer import shadow_supported
+
+    expected = shadow_supported(session.path_for("original").read_bytes(), CONTRACT_AMOUNT)
+    assert session.state()["document"] == {"has_demo_amount": expected}
+    session.create_contract()
+    session.reset()
+    assert session.state()["document"] == {"has_demo_amount": False}
