@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from ._helpers import idle, watch
+from ._helpers import idle, open_demo, watch
 
 pytest.importorskip("playwright.sync_api")
 
@@ -19,6 +19,7 @@ def test_sample_picker_story(server, browser):
     console_errors, foreign_requests = watch(page)
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     assert page.get_by_text("Sample data", exact=True).is_visible()
     assert page.locator("#recording-badge").is_hidden()
 

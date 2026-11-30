@@ -1,0 +1,100 @@
+[
+  {
+    "date": "2024-08-13",
+    "title": "NIST publishes FIPS 204 (ML-DSA) and FIPS 205 (SLH-DSA)",
+    "detail": "The two post-quantum signature standards this project signs PDFs with become final.",
+    "source": {"name": "NIST FIPS 204 and FIPS 205", "id_or_url_text": "https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2025-05",
+    "title": "First ML-DSA-signed PDF exchanged",
+    "detail": "BFO and Adobe exchange a PDF signed with ML-DSA, and vendors agree to add ML-DSA and SLH-DSA to the PDF specification.",
+    "source": {"name": "BFO blog", "id_or_url_text": "https://bfo.com/blog/2025/09/30/post_quantum_cryptography_is_coming_to_pdf/"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2025-07",
+    "title": "RFC 9814: SLH-DSA in CMS",
+    "detail": "SLH-DSA gets a CMS signature profile, pure variant only.",
+    "source": {"name": "RFC 9814", "id_or_url_text": "https://www.rfc-editor.org/info/rfc9814"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2025-10",
+    "title": "RFC 9882: ML-DSA in CMS, next to RFC 9881 for X.509",
+    "detail": "ML-DSA gets CMS and X.509 profiles (RFC 9881 allows pure ML-DSA only), so signed documents and certificates can carry it.",
+    "source": {"name": "RFC 9881 and RFC 9882", "id_or_url_text": "https://www.rfc-editor.org/rfc/rfc9882.html"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2025-12",
+    "title": "RFC 9909: SLH-DSA in X.509",
+    "detail": "Certificates can carry SLH-DSA keys; HashSLH-DSA is permitted here because of certificate and CRL size limits on HSMs.",
+    "source": {"name": "RFC 9909", "id_or_url_text": "https://www.rfc-editor.org/info/rfc9909"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2026-02",
+    "title": "Chrome backs Merkle Tree Certificates, not PQ X.509",
+    "detail": "Chrome announces no immediate plan to admit post-quantum X.509 certificates to its root store, backs Merkle Tree Certificates instead.",
+    "source": {"name": "Google security blog", "id_or_url_text": "https://blog.google/security/cultivating-a-robust-and-efficient-quantum-safe-https/"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2026-06",
+    "title": "ETSI TS 119 312 V2.1.1 recommends ML-DSA for eIDAS signatures",
+    "detail": "ML-DSA is recommended for AdES, with ECDSA P-256/P-384 plus ML-DSA-65 named as the PAdES hybrid, where both signatures must be valid.",
+    "source": {"name": "ETSI TS 119 312 V2.1.1", "id_or_url_text": "https://www.etsi.org/deliver/etsi_ts/119300_119399/119312/02.01.01_60/ts_119312v020101p.pdf"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2026-10-27",
+    "title": "NIST IR 8547 becomes final",
+    "detail": "A secondary analysis of the final text reports RSA and ECDSA deprecated after 2030 at every approved strength and disallowed after 2035, with federal priority systems on PQ signatures by 31 December 2031.",
+    "source": {"name": "NIST CSRC; analysis by PostQuantum.com", "id_or_url_text": "https://postquantum.com/security-pqc/nist-ir-8547-final/"},
+    "confidence": "secondary"
+  },
+  {
+    "date": "2026-11",
+    "title": "RFC 10073: composite ML-DSA for X.509",
+    "detail": "Composite ML-DSA is published with 18 pairings; implemented here as Composite-ML-DSA-65-ECDSA-P256.",
+    "source": {"name": "RFC 10073", "id_or_url_text": "https://www.rfc-editor.org/rfc/rfc10073.html"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2026-11",
+    "title": "No PDF reader validating PQ signatures found",
+    "detail": "None found as of Nov 2026: Adobe staff say Acrobat does not support PQC signatures, and ISO/TS 32002 covers only ECC and EdDSA.",
+    "source": {"name": "Adobe Community; PDF Association", "id_or_url_text": "https://community.adobe.com/t5/acrobat-discussions/post-quantum-cryptography-pqc-in-pdf-signatures/td-p/15525520"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2026-11-25",
+    "title": "liboqs advisory GHSA-4v62-6gqr-8xw7",
+    "detail": "SLH-DSA verification in liboqs reads out of bounds on a too-short signature; blocked in this project by exact-length checks.",
+    "source": {"name": "liboqs security advisory", "id_or_url_text": "https://github.com/open-quantum-safe/liboqs/security/advisories/GHSA-4v62-6gqr-8xw7"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2027",
+    "title": "Chrome plans an MTC-only quantum-resistant root store (Q3 2027)",
+    "detail": "Merkle Tree Certificates let a CA sign one tree head covering millions of certificates; PQ X.509 stays limited to private PKIs.",
+    "source": {"name": "Google security blog", "id_or_url_text": "https://blog.google/security/cultivating-a-robust-and-efficient-quantum-safe-https/"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2030",
+    "title": "CNSA 2.0: software and firmware signing must be post-quantum",
+    "detail": "NSA requires exclusive use of post-quantum algorithms for software and firmware signing by 2030.",
+    "source": {"name": "Entrust summary of NSA CNSA 2.0", "id_or_url_text": "https://www.entrust.com/blog/2024/05/nsa-announces-update-to-commercial-national-security-algorithm-suite-2-0-and-quantum-computing-faq"},
+    "confidence": "primary"
+  },
+  {
+    "date": "2033",
+    "title": "CNSA 2.0: web and cloud services must be post-quantum",
+    "detail": "The same schedule sets 2033 for exclusive post-quantum use in web and cloud.",
+    "source": {"name": "Entrust summary of NSA CNSA 2.0", "id_or_url_text": "https://www.entrust.com/blog/2024/05/nsa-announces-update-to-commercial-national-security-algorithm-suite-2-0-and-quantum-computing-faq"},
+    "confidence": "primary"
+  }
+]

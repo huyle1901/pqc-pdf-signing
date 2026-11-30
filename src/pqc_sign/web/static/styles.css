@@ -834,3 +834,33 @@ body[aria-busy="true"] { cursor: progress; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ------------------------------------------------------------------ why now (opening view) */
+
+.whynow { padding: 2rem; max-width: 60rem; margin: 0 auto; }
+.whynow-head h2 { font-size: var(--fs-lg); font-weight: 850; letter-spacing: -0.015em; }
+.whynow-head p { color: var(--muted); max-width: 70ch; margin-top: 0.3rem; }
+.timeline { list-style: none; margin: 2rem 0 0; padding: 0; }
+.tl-year { position: relative; padding-left: 1.75rem; border-left: 3px solid var(--rule-strong); padding-bottom: 1.25rem; }
+.tl-year > h3 { font-family: var(--mono); font-size: var(--fs-md); font-weight: 700; margin-bottom: 0.6rem; }
+.tl-entries { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.9rem; }
+.tl-entry {
+  position: relative; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px;
+  padding: 0.8rem 1rem; box-shadow: var(--lift); animation: tl-in 0.35s ease both;
+}
+.tl-entry::before {
+  content: ""; position: absolute; left: -2.2rem; top: 1.1rem; width: 0.75rem; height: 0.75rem;
+  border-radius: 50%; background: var(--paper); border: 3px solid var(--ink);
+}
+.tl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
+.tl-date { font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); }
+.tl-title { font-size: var(--fs-base); font-weight: 750; }
+.tl-tag {
+  font-size: 0.75rem; font-weight: 650; color: var(--untrusted); border: 1px solid var(--untrusted);
+  border-radius: 999px; padding: 0.05rem 0.5rem;
+}
+.tl-detail { margin-top: 0.3rem; }
+.tl-source { margin-top: 0.3rem; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.tl-source cite { font-family: var(--mono); font-style: normal; }
+.whynow-close { margin-top: 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; font-weight: 650; }
+@keyframes tl-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

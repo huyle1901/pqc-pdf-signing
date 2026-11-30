@@ -10,6 +10,11 @@ def idle(page) -> None:
     page.wait_for_function("document.body.getAttribute('aria-busy') === 'false'")
 
 
+def open_demo(page) -> None:
+    """The page opens on "Why now": switch to the live demo story."""
+    page.get_by_role("button", name="Live demo").click()
+
+
 def click(page, name: str) -> None:
     page.get_by_role("button", name=name).click()
     idle(page)

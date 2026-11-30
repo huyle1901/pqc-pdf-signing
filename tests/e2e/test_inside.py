@@ -12,7 +12,7 @@ import re
 import pytest
 from pypdf import PdfWriter
 
-from ._helpers import click, idle, watch
+from ._helpers import click, idle, open_demo, watch
 
 pytest.importorskip("playwright.sync_api")
 
@@ -67,6 +67,7 @@ def _sign_slhdsa(page, algorithm: str, flip: str = "") -> dict:
 def _story_to_signed(page, server: str, algorithm: str = "ML-DSA-44") -> None:
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     click(page, "Start over")
     click(page, "Create sample contract")
     page.select_option("#algorithm", algorithm)
@@ -292,6 +293,7 @@ def test_shadow_scene_disabled_for_uploads_without_the_amount(server, browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     click(page, "Start over")
     page.set_input_files(
         "#upload",

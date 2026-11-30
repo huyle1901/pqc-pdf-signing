@@ -9,7 +9,7 @@ import pytest
 
 from ._helpers import click as _click
 from ._helpers import idle as _idle
-from ._helpers import watch
+from ._helpers import open_demo, watch
 
 pytest.importorskip("playwright.sync_api")
 
@@ -20,6 +20,7 @@ def test_full_story(server, browser):
 
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     # nothing is possible before a contract exists
     assert page.get_by_role("button", name="Sign as Alice").is_disabled()
     assert page.get_by_role("button", name="Verify as Bob").is_disabled()
@@ -79,6 +80,7 @@ def test_buttons_disabled_while_busy(server, browser):
     page = browser.new_page()
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     # Delay every API call inside the page (never block Playwright itself), then read the
     # busy state in the same tick as the click, so the check cannot race the response.
     page.evaluate(
@@ -103,6 +105,7 @@ def test_out_of_order_error_is_shown_inline(server, browser):
     page = browser.new_page()
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     _click(page, "Start over")
     # Upload a non-PDF: the error must appear under step 1, not as a crash
     page.set_input_files(
@@ -120,6 +123,7 @@ def test_ecdsa_size_is_the_same_number_everywhere(server, browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.goto(server)
     page.wait_for_load_state("networkidle")
+    open_demo(page)
     picker = page.locator("#algorithm option[value='ECDSA-P256']").inner_text()
     assert "≤ 72 B" in picker
 

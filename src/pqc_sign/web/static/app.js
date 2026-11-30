@@ -511,6 +511,7 @@ function renderCompare() {
 
 function switchView(view) {
   for (const b of $$(".view-tab")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
+  $("#view-whynow").hidden = view !== "whynow";
   $("#view-demo").hidden = view !== "demo";
   $("#view-compare").hidden = view !== "compare";
   $("#view-inside").hidden = view !== "inside";
