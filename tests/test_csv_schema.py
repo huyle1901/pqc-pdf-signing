@@ -68,3 +68,11 @@ def test_read_rejects_wrong_header(tmp_path):
     p.write_text("run_id,algorithm\nx,y\n", encoding="utf-8")
     with pytest.raises(ValueError, match="header"):
         read_csv(p)
+
+
+@pytest.mark.parametrize("line", ["a,b", "a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r,s,t"])
+def test_read_rejects_rows_with_the_wrong_number_of_fields(tmp_path, line):
+    path = tmp_path / "exp3_pdf_bloat.csv"
+    path.write_text(",".join(SCHEMAS[path.name]) + "\n" + line + "\n")
+    with pytest.raises(ValueError, match="line 2"):
+        read_csv(path)

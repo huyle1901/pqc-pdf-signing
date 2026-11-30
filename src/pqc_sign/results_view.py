@@ -25,7 +25,7 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from pqc_sign.algorithms import ALGORITHMS, FAMILY_COLORS, core_algorithms
+from pqc_sign.algorithms import ALGORITHMS, core_algorithms
 from pqc_sign.csv_schema import first_run_id, is_sample_run_id, read_csv
 from pqc_sign.rejection import EXPECTED_ITERATIONS
 
@@ -38,7 +38,18 @@ REQUIRED_FILES = (
     "exp3_pdf_bloat.csv",
 )
 MODEL_LABEL = "geometric, p = 1/E[k] (FIPS 204 Table 1)"
-ENV_KEYS = ("machine_model", "cpu", "cores", "memory_bytes", "os", "timestamp_utc")
+# env.json fields shown in the run header and the type each must have (anything else is dropped)
+ENV_FIELDS = {
+    "machine_model": str,
+    "cpu": str,
+    "cores": int,
+    "memory_bytes": int,
+    "os": str,
+    "timestamp_utc": str,
+}
+# Largest number of signing attempts for one signature that a run may report: FIPS 204 expects
+# 4 to 6 on average, so a larger value is corrupt data (and would build an enormous model table).
+MAX_ATTEMPTS = 1000
 _ORDER = {a.name: i for i, a in enumerate(ALGORITHMS)}
 
 
@@ -51,10 +62,21 @@ class RunDataError(ValueError):
 
 
 def _env(run_dir: Path) -> dict | None:
+    """The run's env.json as a dict (None when absent, unreadable or not a JSON object)."""
     try:
-        return json.loads((run_dir / "env.json").read_text(encoding="utf-8"))
+        env = json.loads((run_dir / "env.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return env if isinstance(env, dict) else None
+
+
+def _env_fields(env: dict) -> dict:
+    """The displayable machine fields, each of its expected type (so the payload is valid JSON)."""
+    return {
+        k: env[k]
+        for k, kind in ENV_FIELDS.items()
+        if isinstance(env.get(k), kind) and not isinstance(env.get(k), bool)
+    }
 
 
 def _is_sample(run_dir: Path) -> bool:
@@ -66,21 +88,26 @@ def _is_sample(run_dir: Path) -> bool:
 
 def _entry(run_dir: Path) -> dict | None:
     sample = _is_sample(run_dir)
-    env = _env(run_dir)
-    if env is None and not sample:
+    raw = _env(run_dir)
+    if raw is None and not sample:
         return None
-    env = env or {}
+    env = raw or {}
     missing = [
         n
         for n in REQUIRED_FILES
         if not (run_dir / n).is_file() and not (sample and n == "env.json")
     ]
     profile = env.get("profile")
+    name = profile.get("name") if isinstance(profile, dict) else None
+    created = env.get("timestamp_utc")
+    # a run still being written (or interrupted) has no ``completed: true``; the sample has no env
+    finished = raw is None or raw.get("completed") is True
     return {
         "run_id": run_dir.name,
-        "created": env.get("timestamp_utc"),
-        "profile": profile.get("name") if isinstance(profile, dict) else None,
-        "complete": not missing,
+        "created": created if isinstance(created, str) else None,
+        "profile": name if isinstance(name, str) else None,
+        "complete": not missing and finished,
+        "completed": finished,
         "sample": sample,
         "missing_files": missing,
     }
@@ -192,6 +219,10 @@ def _rejections(rows: list[dict]) -> dict[str, dict]:
         if alg not in EXPECTED_ITERATIONS:
             raise ValueError(f"unknown ML-DSA parameter set {alg!r}")
         counts = by_alg[alg]
+        if min(counts) < 1:
+            raise ValueError(f"{alg}: signing attempts must be at least 1")
+        if max(counts) > MAX_ATTEMPTS:
+            raise ValueError(f"{alg}: more than {MAX_ATTEMPTS} signing attempts for one signature")
         n = len(counts)
         expected = EXPECTED_ITERATIONS[alg]
         top = max(counts)
@@ -237,8 +268,9 @@ def _filesize(rows: list[dict]) -> list[dict]:
 
     out = []
     for (alg, mode, op, label), group in groups.items():
-        # the read/hash/crypto medians and the hash share use exactly the rows that have a total
-        sel = [r for r in group if _num(r["t_total_ms"]) is not None] or group
+        # n, every median and the hash share are computed over exactly these rows: the ones with
+        # a positive total (all rows of a group that has none)
+        sel = [r for r in group if (_num(r["t_total_ms"]) or 0) > 0] or group
         out.append(
             {
                 "algorithm": alg,
@@ -246,7 +278,7 @@ def _filesize(rows: list[dict]) -> list[dict]:
                 "operation": op,
                 "file_label": label,
                 "file_bytes": _int(sel[0]["file_bytes"]),
-                "n": len(group),
+                "n": len(sel),
                 "t_total_ms": med(sel, "t_total_ms"),
                 "hash_share": share(sel),
                 "t_read_ms": med(sel, "t_read_ms"),
@@ -273,11 +305,22 @@ def _bloat(rows: list[dict]) -> list[dict]:
     return sorted(out, key=_order)
 
 
-def _section(run_dir: Path, name: str, build):
-    """Read one CSV and build its section; malformed content becomes a RunDataError."""
+def _read(run_dir: Path, name: str) -> list[dict[str, str]]:
+    """One CSV's rows (empty when the file is absent); a malformed file is a RunDataError."""
     try:
-        return build(_rows(run_dir, name))
-    except (ValueError, TypeError) as exc:
+        return _rows(run_dir, name)
+    except ValueError as exc:
+        raise RunDataError(f"{name}: {exc}") from exc
+
+
+def _section(name: str, rows: list[dict[str, str]], build):
+    """Build one section from a CSV's rows; unparsable content becomes a RunDataError.
+
+    Only ValueError is data: a KeyError or TypeError is a bug and must surface.
+    """
+    try:
+        return build(rows)
+    except ValueError as exc:
         raise RunDataError(f"{name}: {exc}") from exc
 
 
@@ -289,17 +332,19 @@ def load_run(results_dir: Path, run_id: str | None) -> dict:
     results_dir = Path(results_dir)
     entry = _pick(list_runs(results_dir), run_id)
     run_dir = results_dir / entry["run_id"]
-    summary = _section(run_dir, "exp1_summary.csv", list)
+    summary = _read(run_dir, "exp1_summary.csv")
     present = {r["algorithm"] for r in summary}
-    env = _env(run_dir) or {}
     return {
-        "run": {**entry, **{k: env[k] for k in ENV_KEYS if k in env}},
-        "families": dict(FAMILY_COLORS),
-        "size_speed": _section(run_dir, "exp1_summary.csv", _size_speed),
-        "operations": _section(run_dir, "exp1_summary.csv", _operations),
-        "rejections": _section(run_dir, "exp1_mldsa_rejections.csv", _rejections),
-        "filesize": _section(run_dir, "exp2_filesize_impact.csv", _filesize),
-        "bloat": _section(run_dir, "exp3_pdf_bloat.csv", _bloat),
+        "run": {**entry, **_env_fields(_env(run_dir) or {})},
+        "size_speed": _section("exp1_summary.csv", summary, _size_speed),
+        "operations": _section("exp1_summary.csv", summary, _operations),
+        "rejections": _section(
+            "exp1_mldsa_rejections.csv", _read(run_dir, "exp1_mldsa_rejections.csv"), _rejections
+        ),
+        "filesize": _section(
+            "exp2_filesize_impact.csv", _read(run_dir, "exp2_filesize_impact.csv"), _filesize
+        ),
+        "bloat": _section("exp3_pdf_bloat.csv", _read(run_dir, "exp3_pdf_bloat.csv"), _bloat),
         "missing_files": entry["missing_files"],
         "missing_algorithms": [a.name for a in core_algorithms() if a.name not in present],
     }

@@ -70,7 +70,13 @@ def make_run(
 ):  # fmt: skip
     d = root / run_id
     d.mkdir(parents=True)
-    env = {"run_id": run_id, "profile": {"name": "quick"}, "timestamp_utc": created, "cpu": "X"}
+    env = {
+        "run_id": run_id,
+        "profile": {"name": "quick"},
+        "timestamp_utc": created,
+        "cpu": "X",
+        "completed": True,
+    }
     (d / "env.json").write_text(json.dumps(env))
     builders = {
         "exp1_summary.csv": lambda: _summary(run_id, algs or ALGS, sig),

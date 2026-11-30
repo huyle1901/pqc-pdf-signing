@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from pypdf.errors import PyPdfError
 
 from pqc_sign import results_view
-from pqc_sign.algorithms import ALGORITHMS
+from pqc_sign.algorithms import ALGORITHMS, FAMILY_COLORS
 from pqc_sign.crypto_wrapper import UnifiedSigner
 from pqc_sign.slhdsa_trace import PARAMS
 from pqc_sign.web import session as session_mod
@@ -148,7 +148,7 @@ def create_app(
     def algorithms() -> dict:
         if not algorithm_rows:
             algorithm_rows.extend(_algorithm_rows())
-        return {"algorithms": algorithm_rows}
+        return {"algorithms": algorithm_rows, "families": dict(FAMILY_COLORS)}
 
     @app.get("/api/results/runs")
     def results_runs() -> dict:

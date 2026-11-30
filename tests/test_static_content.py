@@ -106,8 +106,8 @@ def test_standards_cover_every_registry_algorithm_exactly():
     algs = _algs()
     assert set(algs) == {a.name for a in ALGORITHMS}
     assert len(algs) == len(ALGORITHMS)
-    for a in ALGORITHMS:
-        assert algs[a.name]["nist_category"] == a.nist_level, a.name
+    for e in algs.values():  # the NIST category comes from /api/algorithms, never from this file
+        assert "nist_category" not in e
 
 
 def test_standards_schema_sources_confidence():
@@ -122,7 +122,7 @@ def test_standards_schema_sources_confidence():
             assert (REPO / s["url_text"]).is_file(), s["url_text"]
     assert sources["cnsa2-vendor-summary"]["name"].lower().count("summary")
     for name, e in data["algorithms"].items():
-        assert set(e) - {"project_fact"} == {"nist_category", "etsi_ades", "rfcs", "cnsa2", "note"}
+        assert set(e) - {"project_fact"} == {"etsi_ades", "rfcs", "cnsa2", "note"}
         assert e["note"].strip()
         assert set(e["etsi_ades"]) - {"qualifier"} == {"status", "note", "source", "confidence"}
         assert isinstance(e["etsi_ades"].get("qualifier", "x"), str)
@@ -190,6 +190,10 @@ def test_standards_composite_hybrid_and_derived_cnsa_facts():
     assert hyb["etsi_ades"]["status"] == "not stated"
     hyb_note = hyb["etsi_ades"]["note"]
     assert "ML-DSA-65" in hyb_note and "project-specific" in hyb_note
+    for n in ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"):
+        qualifier = algs[n]["etsi_ades"]["qualifier"]
+        assert "should be used in a hybrid where acceptance requires both signatures" in qualifier
+    assert "not SUF-CMA against quantum adversaries" in comp["note"]
     for n in ("ML-DSA-44", "ML-DSA-65"):
         assert algs[n]["cnsa2"]["derived"] is True
         assert "therefore" in algs[n]["cnsa2"]["note"]
@@ -214,3 +218,12 @@ def test_standards_sources_are_truthful_and_free_of_private_wording():
     rfcs = next(s for s in data["sources"] if s["id"] == "rfcs")["url_text"]
     for rfc in ("rfc9814", "rfc10073", "rfc9909", "rfc9881", "rfc9882", "cms-composite"):
         assert rfc in rfcs
+
+
+def test_view_change_cancel_goes_through_a_registered_hook():
+    static = Path(web.__file__).parent / "static"
+    app_js = (static / "app.js").read_text(encoding="utf-8")
+    keys_js = (static / "keys.js").read_text(encoding="utf-8")
+    assert "typeof cancelReset" not in app_js
+    assert "onViewChange(cancelReset)" in keys_js
+    assert "viewChangeHooks" in (static / "common.js").read_text(encoding="utf-8")

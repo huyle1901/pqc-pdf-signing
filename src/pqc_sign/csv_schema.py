@@ -95,7 +95,11 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         reader = csv.DictReader(f)
         if tuple(reader.fieldnames or ()) != columns:
             raise ValueError(f"{path.name}: unexpected header {reader.fieldnames}")
-        return list(reader)
+        rows = list(reader)
+    for number, row in enumerate(rows, start=2):  # DictReader pads short rows with None
+        if None in row or None in row.values():
+            raise ValueError(f"{path.name}: line {number} does not have {len(columns)} fields")
+    return rows
 
 
 def first_run_id(path: Path) -> str | None:

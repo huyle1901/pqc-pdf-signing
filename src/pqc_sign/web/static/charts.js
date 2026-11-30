@@ -8,7 +8,6 @@
 const Charts = (() => {
   const live = new Map(); // host -> chart state; redrawn on resize, stage mode and font load
   const measureCtx = document.createElement("canvas").getContext("2d");
-  const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
   const SAMPLE_TEXT = "SAMPLE DATA — not measurements";
   const READOUT_HINT = "Hover a mark, or Tab to the chart and use the arrow keys, to read its values here.";
 
@@ -132,8 +131,8 @@ const Charts = (() => {
     const boldFont = `600 ${fs}px ${family}`;
     const xBand = plot.x.type === "band";
     const yBand = plot.y.type === "band";
-    const xFmt = plot.x.tickFmt || ((v) => compact.format(v));
-    const yFmt = plot.y.tickFmt || ((v) => compact.format(v));
+    const xFmt = plot.x.tickFmt || fmtCompact;
+    const yFmt = plot.y.tickFmt || fmtCompact;
     const gap = fs * 0.5;
     const xs = [];
     const ys = [];
@@ -351,7 +350,7 @@ const Charts = (() => {
     const id = `chart-${def.id}`;
     const fig = el("figure", { class: "chart", id, "aria-labelledby": `${id}-title` });
     const st = {
-      id: def.id, host, fig, marks: [], nodes: [], active: 0, tableOpen: false, width: 0,
+      id: def.id, host, fig, marks: [], rows: [], nodes: [], active: 0, shown: null, tableOpen: false, width: 0,
       head: el("div", { class: "chart-head" }),
       title: el("h3", { id: `${id}-title` }),
       sample: el("p", { class: "chart-sample", text: SAMPLE_TEXT }),
@@ -361,7 +360,7 @@ const Charts = (() => {
       plot: el("div", { class: "chart-plot" }),
       empty: el("p", { class: "chart-empty" }),
       notes: el("div", { class: "chart-note" }),
-      readout: el("p", { class: "chart-readout", "aria-live": "polite" }),
+      readout: el("p", { class: "chart-readout" }),
       toggle: el("button", { type: "button", class: "quiet table-toggle", "aria-expanded": "false", "aria-controls": `${id}-table`, text: "Table view" }),
       tableBox: el("div", { class: "table-wrap chart-table", id: `${id}-table`, tabindex: "0", role: "region" }),
     };
@@ -399,14 +398,17 @@ const Charts = (() => {
   }
 
   function syncTable(st) {
-    const can = st.marks.length > 0;
+    const can = st.rows.length > 0;
     st.toggle.disabled = !can;
     const open = can && st.tableOpen;
     st.toggle.setAttribute("aria-expanded", String(open));
     st.tableBox.hidden = !open;
   }
 
+  // The readout is plain text, not a live region: a focused mark is announced through its own
+  // aria-label, so nothing is announced twice. It keeps showing the last mark through redraws.
   function showReadout(st, i) {
+    st.shown = i;
     st.nodes.forEach((n, j) => n.classList.toggle("active", j === i));
     st.readout.textContent = st.marks[i].readout;
   }
@@ -424,7 +426,7 @@ const Charts = (() => {
       el("caption", { class: "sr-only", text: def.title }),
       el("thead", {}, el("tr", {}, ...def.columns.map((c) => el("th", { scope: "col", class: c.num ? "num" : "", text: c.label })))));
     const body = el("tbody");
-    for (const m of st.marks) {
+    for (const m of st.rows) {
       const tr = el("tr", { "data-label": m.label });
       m.row.forEach((cell, j) => {
         const c = def.columns[j];
@@ -479,6 +481,7 @@ const Charts = (() => {
       return { ...p, marks };
     });
     st.marks = st.panels.flatMap((p) => p.marks);
+    st.rows = st.panels.flatMap((p) => p.plot.marks); // the table also lists marks that are not drawn
     st.active = Math.min(st.active, Math.max(st.marks.length - 1, 0));
 
     const notes = [...(def.notes || [])];
@@ -493,7 +496,11 @@ const Charts = (() => {
     st.empty.hidden = !empty;
     st.plot.hidden = Boolean(empty);
     st.readout.hidden = Boolean(empty);
-    st.readout.textContent = READOUT_HINT;
+    if (st.shown !== null && st.shown < st.marks.length) st.readout.textContent = st.marks[st.shown].readout;
+    else {
+      st.shown = null;
+      st.readout.textContent = READOUT_HINT;
+    }
 
     st.plot.replaceChildren(...st.panels.map((p) => {
       const box = el("div", { class: "chart-panel", "data-set": p.key });
@@ -528,7 +535,10 @@ const Charts = (() => {
       st.nodes.push(...nodes);
     }
     if (!st.nodes.length) return;
-    st.nodes.forEach((n, j) => n.setAttribute("tabindex", j === st.active ? "0" : "-1"));
+    st.nodes.forEach((n, j) => {
+      n.setAttribute("tabindex", j === st.active ? "0" : "-1");
+      n.classList.toggle("active", j === st.shown);
+    });
     if (refocus) activate(st, st.active, true);
   }
 

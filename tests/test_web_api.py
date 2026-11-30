@@ -92,6 +92,13 @@ def test_algorithms_endpoint_reports_ecdsa_upper_bound(client):
     assert rows["ECDSA-P256"]["sig_bytes"] == 72 and rows["ECDSA-P384"]["sig_bytes"] == 104
 
 
+def test_algorithms_endpoint_serves_the_family_palette(client):
+    from pqc_sign.algorithms import FAMILY_COLORS
+
+    families = client.get("/api/algorithms").json()["families"]
+    assert families == FAMILY_COLORS and families is not FAMILY_COLORS
+
+
 def test_algorithms_endpoint_17_rows(client):
     rows = client.get("/api/algorithms").json()["algorithms"]
     assert len(rows) == 17

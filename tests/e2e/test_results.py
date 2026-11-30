@@ -75,6 +75,17 @@ def _table_labels(page, chart: str) -> list[str]:
     return table.locator("tbody tr").evaluate_all("rows => rows.map(r => r.dataset.label)")
 
 
+def _cell(page, chart: str, row: int, col: int) -> str:
+    """Text of one table cell (the table must be open: ``_table_labels`` opens it)."""
+    return (
+        page.locator(f"#chart-{chart} .chart-table tbody tr")
+        .nth(row)
+        .locator("th, td")
+        .nth(col)
+        .inner_text()
+    )
+
+
 def _expected_scatter(payload: dict, op: str = "sign") -> list[dict]:
     return [
         p
@@ -95,8 +106,11 @@ def test_results_charts_match_api(server, browser):
     assert [m["label"] for m in marks] == [p["algorithm"] for p in points]
     assert [float(m["x"]) for m in marks] == [p["sig_bytes"] for p in points]
     assert [float(m["y"]) for m in marks] == [p["sign"]["median_ms"] for p in points]
-    assert _table_labels(page, "size-speed") == [m["label"] for m in marks]
+    # the table lists every algorithm of the run, also those the chart could not place
+    assert _table_labels(page, "size-speed") == [p["algorithm"] for p in payload["size_speed"]]
     first = points[0]
+    row = [p["algorithm"] for p in payload["size_speed"]].index(first["algorithm"])
+    assert _cell(page, "size-speed", row, 3) == _fmt(page, "fmtMs", first["sign"]["median_ms"])
     page.locator("#chart-size-speed .mark").first.focus()
     text = _readout(page, "size-speed")
     assert first["algorithm"] in text
@@ -125,6 +139,9 @@ def test_results_charts_match_api(server, browser):
         assert f"mean {s['mean']:.2f} vs FIPS 204 expected {s['expected']:g}" in head
     assert sets[next(iter(sets))]["model"] in page.inner_text("#chart-rejections")
     assert len(_table_labels(page, "rejections")) == len(marks)
+    first_alg, first_set = next(iter(sets.items()))
+    assert _cell(page, "rejections", 0, 0) == first_alg
+    assert _cell(page, "rejections", 0, 2) == _fmt(page, "fmtInt", first_set["rows"][0]["count"])
 
     # 3. document-size impact: one bar per algorithm and mode in each file-size panel
     sign_rows = [f for f in payload["filesize"] if f["operation"] == "sign"]
@@ -133,6 +150,7 @@ def test_results_charts_match_api(server, browser):
         (f["file_label"], f"{f['algorithm']} · {f['mode']}", f["t_total_ms"]) for f in sign_rows
     )
     assert len(_table_labels(page, "filesize")) == len(marks)
+    assert _cell(page, "filesize", 0, 2) == _fmt(page, "fmtMs", float(marks[0]["total"]))
     # each bar is drawn to the median total and split by the median hashing share
     bars = page.locator("#chart-filesize .chart-panel").evaluate_all(
         """ps => ps.map(p => [...p.querySelectorAll('.mark')].map(m => {
@@ -168,6 +186,7 @@ def test_results_charts_match_api(server, browser):
         (b["algorithm"], b["encoding"], b["added_bytes"]) for b in rows
     ]
     assert _table_labels(page, "bloat") == [m["label"] for m in marks]
+    assert _cell(page, "bloat", 0, 2) == _fmt(page, "plusBytes", rows[0]["added_bytes"])
 
     # run header and the algorithms the run lacks
     meta = page.inner_text("#run-meta")
@@ -207,7 +226,13 @@ def test_renamed_sample_copy_with_env_json_still_shows_the_banner(
 ):
     shutil.copytree(SAMPLE, tmp_path / "my-copy", ignore=shutil.ignore_patterns("figures"))
     (tmp_path / "my-copy" / "env.json").write_text(
-        json.dumps({"timestamp_utc": "2026-12-01T00:00:00Z", "profile": {"name": "full"}})
+        json.dumps(
+            {
+                "timestamp_utc": "2026-12-01T00:00:00Z",
+                "profile": {"name": "full"},
+                "completed": True,
+            }
+        )
     )
     page, errors, foreign = _open(browser, results_server(tmp_path))
     assert page.locator("#view-results").get_attribute("data-run") == "my-copy"
@@ -288,6 +313,8 @@ def test_standards_panel_rows_match_json(server, browser):
         assert fact["cnsa2"]["fit"] in cnsa
         assert ("derived" in cnsa) is bool(fact["cnsa2"].get("derived"))
         text = row.inner_text()
+        level = a["nist_level"]
+        assert (f"NIST category {level}" if level is not None else "no NIST category") in text
         assert fact["note"] in text
         for part in ("etsi_ades", "cnsa2"):
             assert fact[part]["confidence"] in text
@@ -296,7 +323,9 @@ def test_standards_panel_rows_match_json(server, browser):
         if "project_fact" in fact:
             assert fact["project_fact"]["text"] in text
     # family markers take their colour from the payload palette
-    palette = _payload(page, server)["families"]
+    registry_res = page.request.get(server + "api/algorithms").json()
+    palette = registry_res["families"]
+    assert "families" not in _payload(page, server)
     dots = page.locator("#standards-table tbody tr").evaluate_all(
         "rs => rs.map(r => [r.dataset.family, getComputedStyle(r.querySelector('.fam-dot'))"
         ".backgroundColor])"
@@ -343,7 +372,11 @@ def test_results_keyboard_readout(server, browser):
     # one tab stop per chart: the marks are reached with the arrow keys
     assert page.locator("#chart-size-speed .mark[tabindex='0']").count() == 1
     readout = page.locator("#chart-size-speed .chart-readout")
-    assert readout.get_attribute("aria-live") == "polite"
+    # a focused mark announces itself through its own label; the readout is not a live region
+    assert readout.get_attribute("aria-live") is None
+    assert page.get_attribute("#chart-size-speed .mark[tabindex='0']", "aria-label") == (
+        readout.inner_text()
+    )
     assert points[0]["algorithm"] in readout.inner_text()
     page.keyboard.press("ArrowRight")
     assert page.evaluate("document.activeElement.dataset.label") == points[1]["algorithm"]
@@ -430,4 +463,73 @@ def test_results_fit_the_viewport_width(server, browser, size):
     )
     assert widths and max(widths) <= size[0]
     assert errors == []
+    page.close()
+
+
+def test_readout_survives_a_redraw_and_follows_the_new_data(server, browser):
+    page, errors, foreign = _open(browser, server)
+    points = _expected_scatter(_payload(page, server))
+    page.locator("#chart-size-speed .mark").first.focus()
+    assert "median signing" in _readout(page, "size-speed")
+    page.locator("#chart-size-speed [data-op=verify]").click()  # redraws the chart
+    text = _readout(page, "size-speed")
+    assert points[0]["algorithm"] in text and "median verification" in text
+    assert page.locator("#chart-size-speed .mark.active").count() == 1
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_tables_list_marks_the_chart_could_not_draw(results_server, browser, tmp_path):
+    make_run(tmp_path, "run")
+    rows = _summary("run", {"RSA-2048": "classical", "ML-DSA-44": "ml-dsa"})
+    for r in rows:
+        if r["algorithm"] == "RSA-2048" and r["operation"] == "sign":
+            r["median_ms"] = None
+    write_csv(tmp_path / "run" / "exp1_summary.csv", rows)
+    bloat = _bloat("run")
+    bloat[1]["added_bytes"] = None
+    bloat[1]["bloat_pct"] = None
+    write_csv(tmp_path / "run" / "exp3_pdf_bloat.csv", bloat)
+    page, errors, foreign = _open(browser, results_server(tmp_path))
+    assert [m["label"] for m in _marks(page, "size-speed")] == ["ML-DSA-44"]
+    assert _table_labels(page, "size-speed") == ["RSA-2048", "ML-DSA-44"]
+    assert _cell(page, "size-speed", 0, 3) == "–"
+    assert len(_table_labels(page, "bloat")) == 2
+    assert _cell(page, "bloat", 1, 2) == "–"
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_runs_list_failure_is_retried_on_the_next_visit(results_server, browser, tmp_path):
+    make_run(tmp_path, "run")
+    url = results_server(tmp_path)
+    page = browser.new_page()
+    errors, _ = watch(page)
+    page.route("**/api/results/runs", lambda route: route.abort())
+    page.goto(url + "#results")
+    page.wait_for_function("document.querySelector('#results-error').textContent !== ''")
+    assert "Could not list" in page.inner_text("#results-error")
+    page.unroute("**/api/results/runs")
+    page.evaluate("location.hash = '#whynow'")
+    page.wait_for_function("document.querySelector('#view-results').hidden")
+    page.evaluate("location.hash = '#results'")
+    _loaded(page, "run")
+    assert page.inner_text("#results-error") == ""
+    assert page.locator("#chart-size-speed .mark").count() > 0
+    page.close()
+
+
+def test_filesize_text_names_the_sizes_in_the_run_and_the_hashing_share(
+    results_server, browser, tmp_path
+):
+    make_run(tmp_path, "run")  # one panel (100KB), pure mode: no separate application hashing
+    page, errors, foreign = _open(browser, results_server(tmp_path))
+    summary = page.inner_text("#chart-filesize .chart-summary")
+    assert "100KB" in summary and "5 MB" not in summary and "50 MB" not in summary
+    assert "application hashing" in summary
+    page.locator("#chart-filesize .mark").first.focus()
+    assert "no separate application hashing" in _readout(page, "filesize")
+    page.locator("#chart-filesize .table-toggle").click()
+    assert "Median application-hashing share" in page.inner_text("#chart-filesize .chart-table")
+    assert errors == [] and foreign == []
     page.close()

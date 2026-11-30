@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from _results_fixtures import ALGS, _filesize, _summary, make_run
+from _results_fixtures import ALGS, _filesize, _rejections, _summary, make_run
 
 from pqc_sign import algorithms, csv_schema, plot_generator, results_view
 from pqc_sign.algorithms import core_algorithms
@@ -147,7 +147,7 @@ def test_unknown_or_traversal_run_404(tmp_path, run_id):
 def test_palette_single_source(tmp_path):
     assert plot_generator.FAMILY_COLORS is algorithms.FAMILY_COLORS
     make_run(tmp_path, "r")
-    assert results_view.load_run(tmp_path, "r")["families"] == algorithms.FAMILY_COLORS
+    assert "families" not in results_view.load_run(tmp_path, "r")  # served by /api/algorithms
 
 
 def test_no_nan_or_inf_in_payload(tmp_path):
@@ -170,8 +170,8 @@ def test_committed_sample_shapes():
     runs = results_view.list_runs(SAMPLE.parent)
     sample = next(r for r in runs if r["run_id"] == "sample")
     assert sample == {
-        "run_id": "sample", "created": None, "profile": None, "complete": True, "sample": True,
-        "missing_files": [],
+        "run_id": "sample", "created": None, "profile": None, "complete": True, "completed": True,
+        "sample": True, "missing_files": [],
     }  # fmt: skip
     data = results_view.load_run(SAMPLE.parent, "sample")
     assert math.isfinite(data["size_speed"][0]["sign"]["median_ms"])
@@ -245,7 +245,8 @@ def test_split_medians_use_rows_with_a_total(tmp_path):
     rows[0]["t_read_ms"] = 99.0
     write_csv(d / "exp2_filesize_impact.csv", rows)
     (row,) = results_view.load_run(tmp_path, "r")["filesize"]
-    assert row["n"] == 3 and row["t_total_ms"] == 2.5 and row["t_read_ms"] == pytest.approx(0.25)
+    # n counts the rows behind every median: the two with a total
+    assert row["n"] == 2 and row["t_total_ms"] == 2.5 and row["t_read_ms"] == pytest.approx(0.25)
 
 
 def test_hash_share_is_the_median_ratio_of_the_same_rows(tmp_path):
@@ -260,19 +261,14 @@ def test_hash_share_is_the_median_ratio_of_the_same_rows(tmp_path):
     (row,) = results_view.load_run(tmp_path, "r")["filesize"]
     # shares 0.5, 0.1, 0.75 of the rows with a positive total; the row without one is ignored
     assert row["hash_share"] == pytest.approx(0.5)
-    assert row["n"] == 5 and row["t_total_ms"] == pytest.approx(1.5)
+    # the rows without a positive total are ignored by the share and the medians alike
+    assert row["n"] == 3 and row["t_total_ms"] == pytest.approx(2.0)
 
 
 def test_hash_share_is_none_without_hash_times(tmp_path):
     make_run(tmp_path, "r")  # the fixture leaves t_hash_ms empty
     (row,) = results_view.load_run(tmp_path, "r")["filesize"]
     assert row["hash_share"] is None
-
-
-def test_families_payload_is_a_copy(tmp_path):
-    make_run(tmp_path, "r")
-    results_view.load_run(tmp_path, "r")["families"]["x"] = "#000"
-    assert "x" not in algorithms.FAMILY_COLORS
 
 
 def test_signature_size_is_the_mean_not_truncated(tmp_path):
@@ -292,7 +288,9 @@ def test_signature_size_is_the_mean_not_truncated(tmp_path):
 def test_sample_is_a_property_of_the_data_not_of_the_directory_name(tmp_path):
     copy = tmp_path / "copy-of-sample"
     shutil.copytree(SAMPLE, copy, ignore=shutil.ignore_patterns("figures"))
-    (copy / "env.json").write_text(json.dumps({"timestamp_utc": "2026-12-01T00:00:00Z"}))
+    (copy / "env.json").write_text(
+        json.dumps({"timestamp_utc": "2026-12-01T00:00:00Z", "completed": True})
+    )
     make_run(tmp_path, "real", created="2026-11-01T01:00:00Z")
     runs = {r["run_id"]: r for r in results_view.list_runs(tmp_path)}
     assert runs["copy-of-sample"]["sample"] is True and runs["real"]["sample"] is False
@@ -313,3 +311,86 @@ def test_sample_rule_is_shared_with_the_figures():
     assert csv_schema.is_sample_run_id(csv_schema.SAMPLE_RUN_ID)
     assert not csv_schema.is_sample_run_id("2026-11-11")
     assert plot_generator.is_sample_run_id is csv_schema.is_sample_run_id
+
+
+def _write_env(d, content):
+    (d / "env.json").write_text(content if isinstance(content, str) else json.dumps(content))
+
+
+@pytest.mark.parametrize("content", ["[1, 2]", '"text"', "7", "null"])
+def test_env_that_is_not_an_object_is_unreadable(tmp_path, content):
+    d = make_run(tmp_path, "r")
+    _write_env(d, content)
+    assert results_view.list_runs(tmp_path) == []
+
+
+def test_env_values_are_coerced_and_filtered(tmp_path):
+    d = make_run(tmp_path, "r")
+    _write_env(
+        d,
+        '{"completed": true, "timestamp_utc": 20261111, "cores": NaN, "memory_bytes": Infinity,'
+        ' "cpu": "M5", "os": ["x"], "profile": {"name": 3}}',
+    )
+    (run,) = results_view.list_runs(tmp_path)
+    assert run["created"] is None and run["profile"] is None
+    shown = results_view.load_run(tmp_path, "r")["run"]
+    assert shown["cpu"] == "M5" and "cores" not in shown and "memory_bytes" not in shown
+    assert "os" not in shown and "timestamp_utc" not in shown
+    json.dumps(shown, allow_nan=False)
+
+
+@pytest.mark.parametrize("completed", [False, None, "yes", 1])
+def test_run_not_completed_is_incomplete(tmp_path, completed):
+    make_run(tmp_path, "done", created="2026-11-10T01:00:00Z")
+    d = make_run(tmp_path, "unfinished", created="2026-11-12T01:00:00Z")
+    env = json.loads((d / "env.json").read_text())
+    env["completed"] = completed
+    _write_env(d, env)
+    runs = {r["run_id"]: r for r in results_view.list_runs(tmp_path)}
+    assert runs["unfinished"]["complete"] is False
+    assert runs["unfinished"]["completed"] is False and runs["done"]["completed"] is True
+    assert runs["unfinished"]["missing_files"] == []
+    assert results_view.load_run(tmp_path, None)["run"]["run_id"] == "done"
+    assert results_view.load_run(tmp_path, "unfinished")["run"]["completed"] is False
+
+
+def test_ragged_csv_row_is_a_data_error_naming_the_file(tmp_path):
+    d = make_run(tmp_path, "r")
+    header = (d / "exp3_pdf_bloat.csv").read_text().splitlines()[0]
+    (d / "exp3_pdf_bloat.csv").write_text(header + "\nx,y\n")
+    with pytest.raises(results_view.RunDataError, match="exp3_pdf_bloat.csv"):
+        results_view.load_run(tmp_path, "r")
+
+
+def test_programming_errors_in_a_section_surface(tmp_path, monkeypatch):
+    make_run(tmp_path, "r")
+
+    def broken(rows):
+        raise TypeError("bug")
+
+    monkeypatch.setattr(results_view, "_bloat", broken)
+    with pytest.raises(TypeError):
+        results_view.load_run(tmp_path, "r")
+
+
+def test_exp1_summary_is_read_once(tmp_path, monkeypatch):
+    make_run(tmp_path, "r")
+    reads = []
+    real = results_view.read_csv
+    monkeypatch.setattr(results_view, "read_csv", lambda p: reads.append(p.name) or real(p))
+    results_view.load_run(tmp_path, "r")
+    assert reads.count("exp1_summary.csv") == 1
+
+
+def test_absurd_attempt_counts_are_a_data_error(tmp_path):
+    d = make_run(tmp_path, "r")
+    write_csv(
+        d / "exp1_mldsa_rejections.csv", _rejections("r", [1, 2, results_view.MAX_ATTEMPTS + 1])
+    )
+    with pytest.raises(results_view.RunDataError, match="exp1_mldsa_rejections.csv"):
+        results_view.load_run(tmp_path, "r")
+    write_csv(d / "exp1_mldsa_rejections.csv", _rejections("r", [1, 0, 2]))
+    with pytest.raises(results_view.RunDataError, match="at least 1"):
+        results_view.load_run(tmp_path, "r")
+    write_csv(d / "exp1_mldsa_rejections.csv", _rejections("r", [1, results_view.MAX_ATTEMPTS]))
+    assert len(results_view.load_run(tmp_path, "r")["rejections"]["ML-DSA-44"]["rows"]) == 1000

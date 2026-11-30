@@ -116,6 +116,8 @@ function cancelReset() {
   toast("");
 }
 
+onViewChange(cancelReset);
+
 function requestReset() {
   if (resetTimer !== null) {
     cancelReset();

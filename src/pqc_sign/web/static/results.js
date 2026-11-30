@@ -22,11 +22,14 @@ const OPERATION_NOUNS = { sign: "signing", verify: "verification", keygen: "key 
 const ETSI_CLASSES = { recommended: "ok", legacy: "warn", excluded: "bad", "not listed": "none", "not stated": "none" };
 
 const results = {
-  started: false,
+  wired: false, // controls and listeners are set up once
+  loading: false, // the first load (algorithms, runs, default run) is under way
+  ready: false, // that load succeeded; until then every visit of the view retries it
   token: 0, // number of the latest run request (latest request wins)
   runs: [],
   payload: null,
   algorithms: [],
+  palette: {}, // family -> colour, from /api/algorithms (the palette of the figures)
   standards: null,
   op: "sign",
   fileOp: "sign",
@@ -125,9 +128,7 @@ function setupControls() {
 
 // ------------------------------------------------------------------ loading
 
-async function resultsShown() {
-  if (results.started) return;
-  results.started = true;
+function wireResults() {
   setupControls();
   $("#results-run").addEventListener("change", (e) => loadRun(e.target.value));
   for (const b of $$("#standards .family-filter button")) {
@@ -138,25 +139,52 @@ async function resultsShown() {
     });
   }
   loadStandards();
+}
+
+// First visit (and every later visit until it has succeeded): the algorithm list with the
+// palette, then the runs, then the default run, which the server picks (newest complete real
+// run, else the newest real run, else the sample).
+async function resultsShown() {
+  if (results.loading || results.ready) return;
+  if (!results.wired) {
+    results.wired = true;
+    wireResults();
+  }
+  results.loading = true;
   const token = ++results.token;
   setResultsBusy(true);
+  showResultsError("");
+  try {
+    const catalogue = await api("GET", "/api/algorithms");
+    results.algorithms = catalogue.algorithms;
+    results.palette = catalogue.families;
+    renderStandards();
+  } catch (err) {
+    return abandonLoad(token, `Could not load the algorithm list: ${err.message}`);
+  }
   try {
     results.runs = (await api("GET", "/api/results/runs")).runs;
   } catch (err) {
-    if (token === results.token) showResultsError(`Could not list the benchmark runs: ${err.message}`);
-    setResultsBusy(false);
-    return;
+    return abandonLoad(token, `Could not list the benchmark runs: ${err.message}`);
   }
   fillRuns();
   if (!results.runs.length) {
+    results.loading = false;
     if (token === results.token) {
       showResultsError("No benchmark results found. Run `pqc-pdf bench` to create a run.");
       setResultsBusy(false);
     }
     return;
   }
-  // The server picks the default run (newest complete real run, else newest real, else sample).
+  results.ready = true;
+  results.loading = false;
   if (token === results.token) loadRun(null);
+}
+
+function abandonLoad(token, message) {
+  results.loading = false; // the next visit of the view tries again
+  if (token === results.token) showResultsError(message);
+  setResultsBusy(false);
 }
 
 function setResultsBusy(busy) {
@@ -198,12 +226,7 @@ async function loadRun(runId) {
 
 async function loadStandards() {
   try {
-    const [standards, algs] = await Promise.all([
-      api("GET", "/static/standards.json"),
-      api("GET", "/api/algorithms"),
-    ]);
-    results.standards = standards;
-    results.algorithms = algs.algorithms;
+    results.standards = await api("GET", "/static/standards.json");
     renderStandards();
   } catch (err) {
     $("#standards-error").textContent = `Could not load the standards table: ${err.message}`;
@@ -262,7 +285,7 @@ function emptyReason(id) {
 }
 
 function familyLegend(families) {
-  const palette = results.payload ? results.payload.families : {};
+  const palette = results.palette;
   return families.map((f) => ({ kind: "point", shape: FAMILY_SHAPES[f], color: palette[f], label: RESULT_FAMILIES[f] || f }));
 }
 
@@ -281,7 +304,7 @@ function renderSizeSpeed() {
       readout: `${pt.algorithm} (${RESULT_FAMILIES[pt.family] || pt.family}): signature ${fmtMeanSig(pt)}; ` +
         `median ${noun} ${fmtMs(t.median_ms)} (p5 ${fmtMs(t.p5_ms)}, p95 ${fmtMs(t.p95_ms)}, n = ${fmtNum(t.n, 0)}).`,
       row: [pt.algorithm, RESULT_FAMILIES[pt.family] || pt.family, fmtMeanSig(pt, true), fmtMs(t.median_ms), fmtMs(t.p5_ms), fmtMs(t.p95_ms), fmtNum(t.n, 0)],
-      shapes: [{ type: "point", x: pt.sig_bytes, y: t.median_ms, shape: FAMILY_SHAPES[pt.family], color: p.families[pt.family] }],
+      shapes: [{ type: "point", x: pt.sig_bytes, y: t.median_ms, shape: FAMILY_SHAPES[pt.family], color: results.palette[pt.family] }],
     };
   });
   Charts.render(chartHost("size-speed"), {
@@ -356,14 +379,10 @@ function renderBloat() {
   });
 }
 
-function fmtCompact(v) {
-  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v);
-}
-
 function renderRejections() {
   const p = results.payload;
   const sets = p ? Object.entries(p.rejections) : [];
-  const colour = p ? p.families["ml-dsa"] : null;
+  const colour = results.palette["ml-dsa"] || null;
   const top = Math.max(0, ...sets.flatMap(([, s]) => s.rows.map((r) => Math.max(r.count, r.model_expected_count))));
   const model = sets.length ? sets[0][1].model : "geometric";
   const panels = sets.map(([alg, s]) => ({
@@ -402,6 +421,13 @@ function renderRejections() {
   });
 }
 
+// "the 100KB, 5MB and 50MB documents" from the file labels of the panels present in the run.
+function sizesText(labels) {
+  if (!labels.length) return "the documents of the run";
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}` : labels[0];
+  return `the ${list} ${labels.length > 1 ? "documents" : "document"}`;
+}
+
 function renderFilesize() {
   const p = results.payload;
   const op = results.fileOp;
@@ -430,15 +456,18 @@ function renderFilesize() {
               { type: "bar", cat: name, from: total * share, to: total, cls: "part-crypto", value: true },
             ].filter((b, i) => i === 1 || share > 0);
           if (f.t_read_ms != null) shapes.push({ type: "bar", cat: name, slot: 1, size: 0.55, from: 0, to: f.t_read_ms, cls: "part-read" });
-          const split = share == null
-            ? "the hashing share is not recorded"
-            : `hashing is a median ${fmtPct(share)} of each ${noun}`;
+          // pure and hash-slh-dsa hash the document inside the library call: no separate share
+          const split = share != null
+            ? `application hashing is a median ${fmtPct(share)} of each ${noun}`
+            : f.mode === "app-prehash"
+              ? "the application hashing share is not recorded"
+              : "no separate application hashing (the library hashes the document inside the call)";
           return {
             label: name,
             data: { label: name, file: label, total, share, read: f.t_read_ms },
             valueText: fmtMs(total),
             readout: `${name}, ${label} file: median total ${fmtMs(total)}; ${split}. ` +
-              `Medians of the parts: hashing ${fmtMs(f.t_hash_ms)}, library call ${fmtMs(f.t_crypto_ms)}, ` +
+              `Medians of the parts: application hashing ${fmtMs(f.t_hash_ms)}, library call ${fmtMs(f.t_crypto_ms)}, ` +
               `reading the file ${fmtMs(f.t_read_ms)} (not in the total); n = ${fmtNum(f.n, 0)}.`,
             row: [name, label, fmtMs(total), share == null ? "–" : fmtPct(share), fmtMs(f.t_hash_ms), fmtMs(f.t_crypto_ms), fmtMs(f.t_read_ms), fmtNum(f.n, 0)],
             shapes,
@@ -450,7 +479,7 @@ function renderFilesize() {
   Charts.render(chartHost("filesize"), {
     id: "filesize",
     title: "Document size and signing time",
-    summary: `Median total ${noun} time for 100 KB, 5 MB and 50 MB documents (exp2_filesize_impact.csv). Each bar is ` +
+    summary: `Median total ${noun} time for ${sizesText(files.map(([label]) => label))} (exp2_filesize_impact.csv). Each bar is ` +
       `the median total, split by the median share of application hashing in each ${noun}. Each panel has its own time axis.`,
     sample: p && p.run.sample,
     controls: [results.controls.fileOp],
@@ -466,7 +495,7 @@ function renderFilesize() {
     empty: emptyReason("filesize"),
     columns: [
       { label: "Algorithm · mode" }, { label: "File" }, { label: "Median total", num: true },
-      { label: "Median hashing share", num: true }, { label: "Median hashing", num: true },
+      { label: "Median application-hashing share", num: true }, { label: "Median application hashing", num: true },
       { label: "Median library call", num: true }, { label: "Median read", num: true }, { label: "n", num: true },
     ],
     panels,
@@ -479,7 +508,6 @@ function renderResults() {
   renderBloat();
   renderRejections();
   renderFilesize();
-  paintFamilyDots();
 }
 
 // ------------------------------------------------------------------ standards
@@ -516,7 +544,7 @@ function standardsRow(a) {
     noteCell.append(el("span", { class: "fact-note project" }, el("strong", { text: "Project fact: " }), fact.project_fact.text),
       citation(fact.project_fact));
   }
-  const level = fact.nist_category == null ? "no NIST category" : `NIST category ${fact.nist_category}`;
+  const level = a.nist_level == null ? "no NIST category" : `NIST category ${a.nist_level}`;
   return el("tr", { "data-alg": a.name, "data-family": a.family, class: `family-${a.family}` },
     el("th", { scope: "row", class: "alg" }, a.name,
       el("span", { class: "family" }, el("span", { class: "fam-dot", "aria-hidden": "true" }), `${RESULT_FAMILIES[a.family] || a.family} · ${level}`)),
@@ -524,6 +552,7 @@ function standardsRow(a) {
 }
 
 function renderStandards() {
+  if (!results.standards || !results.algorithms.length) return; // drawn once both have arrived
   const body = $("#standards-table tbody");
   body.replaceChildren(...results.algorithms.filter((a) => results.standards.algorithms[a.name]).map(standardsRow));
   $("#standards-sources").replaceChildren(...results.standards.sources.map((s) =>
@@ -532,9 +561,9 @@ function renderStandards() {
   filterStandards();
 }
 
-// Family markers use the palette of the results payload, the same colours as the charts.
+// Family markers use the palette of /api/algorithms, the same colours as the charts.
 function paintFamilyDots() {
-  const palette = results.payload ? results.payload.families : {};
+  const palette = results.palette;
   for (const dot of document.querySelectorAll("#standards-table tbody .fam-dot")) {
     const colour = palette[dot.closest("tr").dataset.family];
     dot.style.background = colour || "";
