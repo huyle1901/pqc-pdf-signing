@@ -272,6 +272,11 @@ function renderSteps(st) {
     if (isCurrent) currentAssigned = true;
     for (const b of $$("button", li)) b.disabled = ui.busy || !enabled || !sceneAvailable(b, st);
   }
+  // Story wording follows the document: only the sample contract has the demo amount to edit.
+  const amount = !st || !st.documents.original || st.document.has_demo_amount;
+  for (const node of $$("[data-label-amount]")) {
+    node.textContent = amount ? node.dataset.labelAmount : node.dataset.labelPlain;
+  }
   const signed = Boolean(st && st.documents.signed);
   $("#shadow-hint").hidden = !signed || sceneAvailable($("[data-action=shadow]"), st);
   if (!signed) renderFaultResult(null); // a new contract starts the attack scenes afresh

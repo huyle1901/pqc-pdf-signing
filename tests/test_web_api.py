@@ -502,3 +502,11 @@ def test_results_dir_env_override(tmp_path, monkeypatch):
     monkeypatch.setenv("PQC_RESULTS_DIR", str(tmp_path / "res"))
     c = TestClient(create_app(tmp_path / "ws"))
     assert [r["run_id"] for r in c.get("/api/results/runs").json()["runs"]] == ["envrun"]
+
+
+def test_state_reports_demo_amount_capability_over_http(client, tmp_path):
+    client.post("/api/contract")
+    assert client.get("/api/state").json()["document"] == {"has_demo_amount": True}
+    pdf = make_synthetic_pdf(tmp_path / "u.pdf", 10_000).read_bytes()
+    client.post("/api/upload", files={"file": ("invoice.pdf", pdf, "application/pdf")})
+    assert client.get("/api/state").json()["document"] == {"has_demo_amount": False}

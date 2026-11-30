@@ -109,14 +109,14 @@
             <h2>Mallory edits the contract</h2>
             <p>She changes the signed bytes but cannot produce Alice's signature.</p>
             <div class="actions">
-              <button type="button" class="danger" data-action="tamper">Change 1,000,000 to 9,000,000</button>
+              <button type="button" class="danger" data-action="tamper" data-label-amount="Change 1,000,000 to 9,000,000" data-label-plain="Flip one byte of the signed content">Change 1,000,000 to 9,000,000</button>
             </div>
             <p class="error" role="alert"></p>
           </li>
 
           <li class="step" data-step="forge">
             <h2>Mallory signs it herself</h2>
-            <p>She edits the amount and re-signs with her own key, embedding it in the file.</p>
+            <p data-label-amount="She edits the amount and re-signs with her own key, embedding it in the file." data-label-plain="She changes a byte of the signed content and re-signs with her own key, embedding it in the file.">She edits the amount and re-signs with her own key, embedding it in the file.</p>
             <div class="actions">
               <button type="button" class="danger" data-action="forge">Forge and re-sign as Mallory</button>
             </div>
@@ -215,7 +215,7 @@
     <section id="view-compare" class="view compare" aria-labelledby="compare-title" hidden>
       <div class="compare-head">
         <div>
-          <h2 id="compare-title">Every algorithm on this contract</h2>
+          <h2 id="compare-title">Every algorithm on this document</h2>
           <p>Key generation, signature and verification for every algorithm on the current document: one warm-up run, then the median of 3 runs. Takes a few seconds; see the benchmark results for full statistics.</p>
         </div>
         <button type="button" class="primary" id="run-compare">Run comparison</button>

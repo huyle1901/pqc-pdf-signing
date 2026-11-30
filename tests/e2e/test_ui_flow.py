@@ -135,3 +135,27 @@ def test_ecdsa_size_is_the_same_number_everywhere(server, browser):
     card = page.inner_text("#size-compare")
     assert "ECDSA-P256" in card and "≤ 72 B" in card
     page.close()
+
+
+def test_story_labels_follow_the_document(server, browser, tmp_path):
+    from pqc_sign.fixtures import make_synthetic_pdf
+
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.goto(server)
+    page.wait_for_load_state("networkidle")
+    open_demo(page)
+    page.get_by_role("button", name="Create sample contract").click()
+    _idle(page)
+    assert page.get_by_role("button", name="Change 1,000,000 to 9,000,000").count() == 1
+    assert "edits the amount" in page.inner_text("[data-step=forge]")
+
+    pdf = make_synthetic_pdf(tmp_path / "u.pdf", 20_000)
+    page.set_input_files("#upload", str(pdf))
+    _idle(page)
+    assert page.get_by_role("button", name="Flip one byte of the signed content").count() == 1
+    assert page.get_by_role("button", name="Change 1,000,000 to 9,000,000").count() == 0
+    forge = page.inner_text("[data-step=forge]")
+    assert "changes a byte of the signed content" in forge and "amount" not in forge
+    assert "1,000,000" not in page.inner_text("[data-step=tamper]")
+    page.locator("[data-view=compare]").click()
+    assert page.inner_text("#compare-title") == "Every algorithm on this document"

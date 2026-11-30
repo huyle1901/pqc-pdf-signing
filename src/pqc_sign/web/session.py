@@ -158,7 +158,7 @@ class DemoSession:
         self.alice_cert: bytes | None = None
         self.ca: KeyPair = ca
         self.mallory: KeyPair | None = None
-        self.shadow_supported = False
+        self.has_demo_amount = False  # the original contains CONTRACT_AMOUNT
         self.tamper_offset: int | None = None
         self.last_verify: dict | None = None
         self.last_sign: dict | None = None
@@ -210,12 +210,12 @@ class DemoSession:
             self.tamper_offset = None
         if "original" in roles:
             self.source_sample = None
+            self.has_demo_amount = False
         self.steps_done = [s for s in self.steps_done if s not in ("sign", "verify", *roles)]
         if "signed" in roles:
             self.steps_done = [s for s in self.steps_done if s not in DERIVED_STEPS]
             self.mallory = None
             self.last_sign = None
-            self.shadow_supported = False
         self.last_verify = None
 
     @_locked
@@ -244,7 +244,9 @@ class DemoSession:
             "last_sign": self.last_sign,
             "last_action": self.last_action,
             "steps_done": list(self.steps_done),
-            "scenes": {"shadow": self.shadow_supported},
+            "document": {"has_demo_amount": self.has_demo_amount},
+            # the shadow scene rewrites the demo amount of the signed document
+            "scenes": {"shadow": self.has_demo_amount and "signed" in documents},
         }
 
     # ------------------------------------------------------------------ step 1
@@ -254,6 +256,7 @@ class DemoSession:
         with self._lock:
             self._clear(*ROLES)
             make_contract_pdf(self._file("original"))
+            self.has_demo_amount = self._original_has_demo_amount()
             self.source_name = "contract_demo.pdf"
             self._done("contract")
             self.last_action = {
@@ -262,6 +265,9 @@ class DemoSession:
                 "bytes": self._file("original").stat().st_size,
             }
             return self.last_action
+
+    def _original_has_demo_amount(self) -> bool:
+        return shadow_supported(self._file("original").read_bytes(), CONTRACT_AMOUNT)
 
     @_locked
     def upload(self, name: str, data: bytes) -> dict:
@@ -292,6 +298,7 @@ class DemoSession:
         with self._lock:
             self._clear(*ROLES)
             self._file("original").write_bytes(data)
+            self.has_demo_amount = self._original_has_demo_amount()
             self.source_name = Path(name).name or "upload.pdf"
             self._done("contract")
             self.last_action = {"action": action, "detail": detail, "bytes": len(data)}
@@ -339,7 +346,6 @@ class DemoSession:
                 signed = sign_bytes(original, s, encoding=encoding, certificate=self.alice_cert)
                 elapsed = _ms(start)
             self._file("signed").write_bytes(signed)
-            self.shadow_supported = shadow_supported(signed, CONTRACT_AMOUNT)
             info = _read_info(signed)
             added = len(signed) - len(original)
             self._done("sign")
