@@ -345,6 +345,7 @@ def test_focus_follows_the_view_in_stage_mode(server, browser):
         ("d", "demo-title"),
         ("c", "compare-title"),
         ("i", "inside-title"),
+        ("b", "results-title"),
     ):
         page.keyboard.press(key)
         assert page.evaluate("document.activeElement.id") == title

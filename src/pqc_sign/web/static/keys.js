@@ -70,6 +70,12 @@ const KEY_ACTIONS = [
     run: () => goToView("inside"),
   },
   {
+    id: "results", keys: ["b"], shown: ["B"], group: "Views",
+    label: "Benchmark results",
+    enabled: () => !isBusy(),
+    run: () => goToView("results"),
+  },
+  {
     id: "whynow", keys: ["w"], shown: ["W"], group: "Views",
     label: "Why now",
     enabled: () => !isBusy(),

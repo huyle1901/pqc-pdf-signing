@@ -3,7 +3,8 @@
 Usage:
     uv run pqc-pdf ui --no-open --port 8799 &
     uv run python scripts/ui_screenshots.py --url http://127.0.0.1:8799/
-Covers Why now, the whole story, stage mode, Compare and the three Inside tabs at three viewports.
+Covers Why now, the whole story, stage mode, Compare, the three Inside tabs and the Results view
+(top, scrolled to the charts and to the standards table, and in stage mode) at three viewports.
 Screenshots go to results/ui-screenshots/ (gitignored).
 """
 
@@ -127,6 +128,33 @@ def inside(page: Page, tag: str) -> None:
     page.screenshot(path=OUT / f"{tag}-11-anatomy.png", full_page=True)
 
 
+def results(page: Page, url: str, tag: str) -> None:
+    """The Results view of the default run: its top, two scrolled positions and stage mode."""
+    page.goto(url + "#results")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_function(
+        "document.querySelector('#view-results').getAttribute('aria-busy') === 'false'"
+        " && document.querySelector('#view-results').dataset.run"
+    )
+    settle(page)
+    page.screenshot(path=OUT / f"{tag}-12-results-top.png")
+    page.locator("#chart-size-speed .mark").nth(4).focus()
+    page.locator("#chart-size-speed").scroll_into_view_if_needed()
+    page.screenshot(path=OUT / f"{tag}-13-results-scatter.png")
+    page.locator("#chart-rejections").evaluate("e => e.scrollIntoView({block: 'start'})")
+    page.screenshot(path=OUT / f"{tag}-14-results-scrolled.png")
+    page.locator("#chart-filesize .table-toggle").click()
+    page.locator("#chart-filesize").evaluate("e => e.scrollIntoView({block: 'start'})")
+    page.screenshot(path=OUT / f"{tag}-15-results-filesize.png")
+    page.locator("#standards").evaluate("e => e.scrollIntoView({block: 'start'})")
+    page.screenshot(path=OUT / f"{tag}-16-results-standards.png")
+    page.keyboard.press("s")
+    page.evaluate("scrollTo(0, 0)")
+    settle(page)
+    page.screenshot(path=OUT / f"{tag}-17-results-stage.png")
+    page.keyboard.press("s")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8765/")
@@ -140,6 +168,7 @@ def main() -> None:
             errors: list[str] = []
             page.on("console", lambda m, e=errors: e.append(m.text) if m.type == "error" else None)
             seals = story(page, args.url, tag, args.algorithm)
+            results(page, args.url, tag)
             print(f"{tag}: seals={seals} console_errors={errors}")
             page.close()
         browser.close()

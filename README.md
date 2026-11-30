@@ -87,6 +87,7 @@ typing in a field):
 | Views | D | Live demo |
 | Views | C | Compare algorithms |
 | Views | I | Inside the algorithm |
+| Views | B | Benchmark results |
 | Views | W | Why now |
 | Display | S | Stage mode on or off |
 | Display | ? | This list of shortcuts |

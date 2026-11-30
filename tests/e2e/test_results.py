@@ -1,0 +1,357 @@
+"""End-to-end tests of the Results view: benchmark charts and the standards panel.
+
+Every assertion compares the page with the JSON the API serves for the same run, so the tests
+hold for any result data (the repository's real runs, the FAKE sample or a synthetic run).
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from _results_fixtures import _summary, make_run
+
+import pqc_sign.web as web
+from pqc_sign.csv_schema import write_csv
+
+from ._helpers import settle, watch
+
+pytest.importorskip("playwright.sync_api")
+
+SAMPLE = Path(__file__).resolve().parents[2] / "results" / "sample"
+STANDARDS = json.loads(
+    (Path(web.__file__).parent / "static" / "standards.json").read_text(encoding="utf-8")
+)
+CHARTS = ("size-speed", "bloat", "rejections", "filesize")
+
+
+def _open(browser, url, size=(1440, 900)):
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+    errors, foreign = watch(page)
+    page.goto(url + "#results")
+    page.wait_for_load_state("networkidle")
+    _loaded(page)
+    return page, errors, foreign
+
+
+def _loaded(page, run_id: str | None = None) -> None:
+    """Wait until the view shows a run (``run_id`` if given) and no request is in flight."""
+    want = "true" if run_id is None else f"v.dataset.run === {json.dumps(run_id)}"
+    page.wait_for_function(
+        "(() => { const v = document.querySelector('#view-results');"
+        f" return v.getAttribute('aria-busy') === 'false' && v.dataset.run && {want}; }})()"
+    )
+
+
+def _payload(page, url, run_id: str | None = None) -> dict:
+    res = page.request.get(url + "api/results", params={"run": run_id} if run_id else None)
+    assert res.ok
+    return res.json()
+
+
+def _marks(page, chart: str) -> list[dict]:
+    return page.locator(f"#chart-{chart} .mark").evaluate_all(
+        "els => els.map(e => ({...e.dataset}))"
+    )
+
+
+def _fmt(page, fn: str, value) -> str:
+    return page.evaluate(f"v => {fn}(v)", value)
+
+
+def _readout(page, chart: str) -> str:
+    return page.inner_text(f"#chart-{chart} .chart-readout")
+
+
+def _table_labels(page, chart: str) -> list[str]:
+    toggle = page.locator(f"#chart-{chart} .table-toggle")
+    if toggle.get_attribute("aria-expanded") == "false":
+        toggle.click()
+    assert toggle.get_attribute("aria-expanded") == "true"
+    table = page.locator(f"#chart-{chart} .chart-table")
+    assert table.is_visible()
+    return table.locator("tbody tr").evaluate_all("rows => rows.map(r => r.dataset.label)")
+
+
+def _expected_scatter(payload: dict, op: str = "sign") -> list[dict]:
+    return [
+        p
+        for p in payload["size_speed"]
+        if (p.get("sig_bytes") or 0) > 0 and ((p.get(op) or {}).get("median_ms") or 0) > 0
+    ]
+
+
+def test_results_charts_match_api(server, browser):
+    page, errors, foreign = _open(browser, server)
+    payload = _payload(page, server)
+    assert page.locator("#view-results").get_attribute("data-run") == payload["run"]["run_id"]
+    assert page.locator("#results-sample").is_hidden() is (not payload["run"]["sample"])
+
+    # 1. size-speed map: one point per algorithm with a signature and a sign time
+    points = _expected_scatter(payload)
+    marks = _marks(page, "size-speed")
+    assert [m["label"] for m in marks] == [p["algorithm"] for p in points]
+    assert [float(m["x"]) for m in marks] == [p["sig_bytes"] for p in points]
+    assert [float(m["y"]) for m in marks] == [p["sign"]["median_ms"] for p in points]
+    assert _table_labels(page, "size-speed") == [m["label"] for m in marks]
+    first = points[0]
+    page.locator("#chart-size-speed .mark").first.focus()
+    text = _readout(page, "size-speed")
+    assert first["algorithm"] in text
+    assert _fmt(page, "fmtBytes", first["sig_bytes"]) in text
+    assert _fmt(page, "fmtMs", first["sign"]["median_ms"]) in text
+    # the verify toggle redraws the same points with verify times
+    page.locator("#chart-size-speed [data-op=verify]").click()
+    assert page.get_attribute("#chart-size-speed [data-op=verify]", "aria-pressed") == "true"
+    verify = _expected_scatter(payload, "verify")
+    assert [float(m["y"]) for m in _marks(page, "size-speed")] == [
+        p["verify"]["median_ms"] for p in verify
+    ]
+
+    # 2. rejection histogram: one panel per parameter set, one bar per k
+    sets = payload["rejections"]
+    panels = page.locator("#chart-rejections .chart-panel")
+    assert panels.evaluate_all("ps => ps.map(p => p.dataset.set)") == list(sets)
+    marks = _marks(page, "rejections")
+    rows = [(alg, r) for alg, s in sets.items() for r in s["rows"]]
+    assert len(marks) == len(rows)
+    for m, (alg, r) in zip(marks, rows, strict=True):
+        assert m["label"] == alg and int(m["k"]) == r["k"] and int(m["count"]) == r["count"]
+        assert float(m["model"]) == pytest.approx(r["model_expected_count"])
+    for i, s in enumerate(sets.values()):
+        head = panels.nth(i).inner_text()
+        assert f"mean {s['mean']:.2f} vs FIPS 204 expected {s['expected']:g}" in head
+    assert sets[next(iter(sets))]["model"] in page.inner_text("#chart-rejections")
+    assert len(_table_labels(page, "rejections")) == len(marks)
+
+    # 3. document-size impact: one bar per algorithm and mode in each file-size panel
+    sign_rows = [f for f in payload["filesize"] if f["operation"] == "sign"]
+    marks = _marks(page, "filesize")
+    assert sorted((m["file"], m["label"], float(m["total"])) for m in marks) == sorted(
+        (f["file_label"], f"{f['algorithm']} · {f['mode']}", f["t_total_ms"]) for f in sign_rows
+    )
+    assert len(_table_labels(page, "filesize")) == len(marks)
+
+    # 4. PDF growth: base64 and binary bar per algorithm for the selected input file
+    file = page.input_value("#bloat-file")
+    rows = [b for b in payload["bloat"] if b["input_file"] == file]
+    marks = _marks(page, "bloat")
+    assert [(m["label"], m["encoding"], int(m["added"])) for m in marks] == [
+        (b["algorithm"], b["encoding"], b["added_bytes"]) for b in rows
+    ]
+    assert _table_labels(page, "bloat") == [m["label"] for m in marks]
+
+    # run header and the algorithms the run lacks
+    meta = page.inner_text("#run-meta")
+    assert payload["run"]["run_id"] in meta
+    for alg in payload["missing_algorithms"]:
+        assert alg in page.inner_text("#run-missing")
+    # nothing in the charts is drawn from a non-finite number
+    svg = page.locator("#view-results svg").evaluate_all("els => els.map(e => e.outerHTML)")
+    assert svg and not any("NaN" in s or "Infinity" in s for s in svg)
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def _sample_only(tmp_path) -> Path:
+    shutil.copytree(SAMPLE, tmp_path / "sample", ignore=shutil.ignore_patterns("figures"))
+    return tmp_path
+
+
+def test_sample_banner_when_only_sample(results_server, browser, tmp_path):
+    url = results_server(_sample_only(tmp_path))
+    page, errors, foreign = _open(browser, url)
+    assert page.locator("#view-results").get_attribute("data-run") == "sample"
+    banner = page.locator("#results-sample")
+    assert banner.is_visible()
+    assert "SAMPLE DATA — not measurements" in banner.inner_text()
+    for chart in CHARTS:
+        badge = page.locator(f"#chart-{chart} .chart-sample")
+        assert badge.is_visible(), chart
+        assert "SAMPLE DATA" in badge.inner_text()
+    assert "sample" in page.locator("#results-run option").first.inner_text().lower()
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_run_picker_switches_data(results_server, browser, tmp_path):
+    make_run(tmp_path, "run-new", created="2026-11-12T01:00:00Z")
+    make_run(
+        tmp_path,
+        "run-old",
+        created="2026-11-10T01:00:00Z",
+        algs={"ECDSA-P256": "classical", "ML-DSA-87": "ml-dsa"},
+    )
+    _sample_only(tmp_path)
+    url = results_server(tmp_path)
+    page, errors, foreign = _open(browser, url)
+    options = page.locator("#results-run option").evaluate_all("os => os.map(o => o.value)")
+    assert options == ["run-new", "run-old", "sample"]
+    assert page.input_value("#results-run") == "run-new"
+    page.select_option("#results-run", "run-old")
+    _loaded(page, "run-old")
+    old = _payload(page, url, "run-old")
+    assert [m["label"] for m in _marks(page, "size-speed")] == [
+        p["algorithm"] for p in _expected_scatter(old)
+    ]
+    assert "run-old" in page.inner_text("#run-meta")
+    assert page.locator("#results-sample").is_hidden()
+
+    # latest request wins: a slow answer for an earlier choice never replaces a later one
+    held = []
+    page.route("**/api/results?run=sample", lambda route: held.append(route))
+    page.select_option("#results-run", "sample")
+    page.wait_for_function(
+        "document.querySelector('#view-results').getAttribute('aria-busy') === 'true'"
+    )
+    page.select_option("#results-run", "run-new")
+    _loaded(page, "run-new")
+    assert len(held) == 1
+    held[0].continue_()  # the stale answer arrives last
+    page.wait_for_timeout(300)
+    assert page.locator("#view-results").get_attribute("data-run") == "run-new"
+    assert page.locator("#results-sample").is_hidden()
+    assert page.input_value("#results-run") == "run-new"
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_standards_panel_rows_match_json(server, browser):
+    page, errors, foreign = _open(browser, server)
+    registry = page.request.get(server + "api/algorithms").json()["algorithms"]
+    algs = STANDARDS["algorithms"]
+    rows = page.locator("#standards-table tbody tr")
+    assert rows.evaluate_all("rs => rs.map(r => r.dataset.alg)") == [a["name"] for a in registry]
+    for i, a in enumerate(registry):
+        fact = algs[a["name"]]
+        row = rows.nth(i)
+        assert row.locator("td.etsi .chip").inner_text().strip() == fact["etsi_ades"]["status"]
+        rfcs = row.locator("td.rfcs").inner_text()
+        for rfc in fact["rfcs"]:
+            assert f"RFC {rfc['number']}" in rfcs
+        cnsa = row.locator("td.cnsa").inner_text()
+        assert fact["cnsa2"]["fit"] in cnsa
+        assert ("derived" in cnsa) is bool(fact["cnsa2"].get("derived"))
+        text = row.inner_text()
+        assert fact["note"] in text
+        for part in ("etsi_ades", "cnsa2"):
+            assert fact[part]["confidence"] in text
+        if "qualifier" in fact["etsi_ades"]:
+            assert fact["etsi_ades"]["qualifier"] in text
+        if "project_fact" in fact:
+            assert fact["project_fact"]["text"] in text
+    sources = page.inner_text("#standards-sources")
+    for s in STANDARDS["sources"]:
+        assert s["name"] in sources and s["url_text"] in sources
+
+    # the family filter keeps only that family's rows
+    page.locator("#standards button[data-family=ml-dsa]").click()
+    assert page.get_attribute("#standards button[data-family=ml-dsa]", "aria-pressed") == "true"
+    shown = page.locator("#standards-table tbody tr:visible")
+    assert shown.evaluate_all("rs => rs.map(r => r.dataset.alg)") == [
+        a["name"] for a in registry if a["family"] == "ml-dsa"
+    ]
+    page.locator("#standards button[data-family=all]").click()
+    assert page.locator("#standards-table tbody tr:visible").count() == len(registry)
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def _tab_to(page, selector: str) -> None:
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        if page.evaluate(f"document.activeElement.matches({json.dumps(selector)})"):
+            return
+    raise AssertionError(f"could not Tab to {selector}")
+
+
+def test_results_keyboard_readout(server, browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors, foreign = watch(page)
+    page.goto(server)
+    page.wait_for_load_state("networkidle")
+    page.keyboard.press("b")
+    assert page.evaluate("document.activeElement.id") == "results-title"
+    assert page.evaluate("location.hash") == "#results"
+    _loaded(page)
+    points = _expected_scatter(_payload(page, server))
+    _tab_to(page, "#chart-size-speed .mark")
+    # one tab stop per chart: the marks are reached with the arrow keys
+    assert page.locator("#chart-size-speed .mark[tabindex='0']").count() == 1
+    readout = page.locator("#chart-size-speed .chart-readout")
+    assert readout.get_attribute("aria-live") == "polite"
+    assert points[0]["algorithm"] in readout.inner_text()
+    page.keyboard.press("ArrowRight")
+    assert page.evaluate("document.activeElement.dataset.label") == points[1]["algorithm"]
+    assert points[1]["algorithm"] in readout.inner_text()
+    assert _fmt(page, "fmtMs", points[1]["sign"]["median_ms"]) in readout.inner_text()
+    page.keyboard.press("End")
+    assert points[-1]["algorithm"] in readout.inner_text()
+    page.keyboard.press("Home")
+    assert page.evaluate("document.activeElement.dataset.label") == points[0]["algorithm"]
+    # the next Tab leaves the chart instead of walking through every point
+    page.keyboard.press("Tab")
+    assert not page.evaluate("document.activeElement.classList.contains('mark')")
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_missing_rejections_shows_empty_state(results_server, browser, tmp_path):
+    make_run(tmp_path, "full", created="2026-11-10T01:00:00Z")
+    make_run(
+        tmp_path, "partial", created="2026-11-12T01:00:00Z", skip=["exp1_mldsa_rejections.csv"]
+    )
+    # a zero time cannot sit on a log scale: it is left out, and the chart says so
+    rows = _summary("partial", {"RSA-2048": "classical", "ML-DSA-44": "ml-dsa"})
+    for r in rows:
+        if r["algorithm"] == "RSA-2048" and r["operation"] == "sign":
+            r["median_ms"] = 0.0
+    write_csv(tmp_path / "partial" / "exp1_summary.csv", rows)
+    url = results_server(tmp_path)
+    page, errors, foreign = _open(browser, url)
+    assert page.locator("#view-results").get_attribute("data-run") == "full"
+    page.select_option("#results-run", "partial")
+    _loaded(page, "partial")
+    chart = page.locator("#chart-rejections")
+    assert chart.locator(".mark").count() == 0
+    empty = chart.locator(".chart-empty")
+    assert empty.is_visible() and "exp1_mldsa_rejections.csv" in empty.inner_text()
+    assert chart.locator(".table-toggle").is_disabled()
+    assert "exp1_mldsa_rejections.csv" in page.inner_text("#run-missing")
+    assert [m["label"] for m in _marks(page, "size-speed")] == ["ML-DSA-44"]
+    note = page.inner_text("#chart-size-speed .chart-note")
+    assert "RSA-2048" in note and "log scale" in note
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_malformed_run_shows_the_error(results_server, browser, tmp_path):
+    make_run(tmp_path, "good", created="2026-11-10T01:00:00Z")
+    bad = make_run(tmp_path, "bad", created="2026-11-09T01:00:00Z")
+    text = (bad / "exp1_mldsa_rejections.csv").read_text(encoding="utf-8")
+    (bad / "exp1_mldsa_rejections.csv").write_text(text.replace(",1,", ",x,", 1))
+    url = results_server(tmp_path)
+    page, _, foreign = _open(browser, url)
+    page.select_option("#results-run", "bad")
+    page.wait_for_function("document.querySelector('#results-error').textContent !== ''")
+    assert "exp1_mldsa_rejections.csv" in page.inner_text("#results-error")
+    assert page.locator("#view-results .mark").count() == 0
+    assert page.locator("#view-results").get_attribute("aria-busy") == "false"
+    assert foreign == []
+    page.close()
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1280, 720)])
+def test_results_fit_the_viewport_width(server, browser, size):
+    page, errors, _ = _open(browser, server, size)
+    settle(page)
+    overflow = page.evaluate("document.documentElement.scrollWidth - innerWidth")
+    assert overflow <= 0
+    widths = page.locator("#view-results svg").evaluate_all(
+        "els => els.map(e => e.getBoundingClientRect().right)"
+    )
+    assert widths and max(widths) <= size[0]
+    assert errors == []
+    page.close()
