@@ -182,3 +182,13 @@ def test_malformed_reference_falls_back_to_valid(signed):
     pk, sig, _ = signed[name]
     tr = st.trace_signature(name, MESSAGE, sig, pk, reference=b"short")
     assert tr.valid and all(layer.ok for layer in tr.layers)
+
+
+def test_public_layout_matches_the_trace_layout():
+
+    for name, p in st.PARAMS.items():
+        lay = st.layout(name)
+        assert lay["R"] == (0, p.n) and len([k for k in lay if k.startswith("layer")]) == p.d
+        assert max(hi for _, hi in lay.values()) == p.sig_len
+    with pytest.raises(ValueError, match="not a pure SLH-DSA"):
+        st.layout("ML-DSA-44")

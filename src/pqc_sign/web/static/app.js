@@ -176,6 +176,13 @@ function render() {
   $("#run-compare").disabled = ui.busy || !(st && st.documents.original);
 }
 
+// A button may name a scene it needs (data-scene); the server reports which scenes the
+// current document supports (the shadow scene rewrites the demo amount of the sample contract).
+function sceneAvailable(button, st) {
+  const scene = button.dataset.scene;
+  return !scene || Boolean(st && st.scenes && st.scenes[scene]);
+}
+
 function renderSteps(st) {
   let currentAssigned = false;
   for (const li of $$(".step")) {
@@ -186,13 +193,10 @@ function renderSteps(st) {
     const isCurrent = enabled && !done && !currentAssigned;
     li.classList.toggle("current", isCurrent);
     if (isCurrent) currentAssigned = true;
-    for (const b of $$("button", li)) b.disabled = ui.busy || !enabled;
+    for (const b of $$("button", li)) b.disabled = ui.busy || !enabled || !sceneAvailable(b, st);
   }
-  // the shadow scene rewrites the demo amount, so it needs the sample contract
-  const shadowOk = Boolean(st && st.scenes && st.scenes.shadow);
   const signed = Boolean(st && st.documents.signed);
-  if (signed && !shadowOk) $("[data-action=shadow]").disabled = true;
-  $("#shadow-hint").hidden = !signed || shadowOk;
+  $("#shadow-hint").hidden = !signed || sceneAvailable($("[data-action=shadow]"), st);
   if (!signed) renderFaultResult(null); // a new contract starts the attack scenes afresh
 
   const fileLabel = $("label.file-button");
@@ -428,14 +432,12 @@ function renderFaultResult(res) {
   box.hidden = !res;
   if (!res) return;
   const layer = res.target.startsWith("layer:") ? `hypertree layer ${res.target.slice(6)}` : res.target;
-  box.dataset.caught = String(res.caught);
   box.append(
     el("p", { class: "fault-title" },
-      el("span", { class: "mark", "aria-hidden": "true", text: res.caught ? "✓" : "✗" }),
-      res.caught ? "Caught by verify-after-sign" : "Not caught: the faulty signature was released"),
-    el("p", { class: "fault-line", text: `${res.algorithm}: 1 byte flipped in ${layer}, signature byte ${fmtInt(res.offset)}.` }),
-    el("p", { class: `fault-out ${res.written ? "bad" : "ok"}`,
-      text: res.written ? "A file was written with the faulty signature." : "No file written: the faulty signature never left the signer." })
+      el("span", { class: "mark", "aria-hidden": "true", text: "✓" }),
+      "Caught by verify-after-sign"),
+    el("p", { class: "fault-line", text: `${res.algorithm}: simulated fault, one bit flipped in ${layer}, signature byte ${fmtInt(res.offset)}.` }),
+    el("p", { class: "fault-out ok", text: "No file written: the faulty signature never left the signer." })
   );
 }
 

@@ -4,26 +4,14 @@
 // never block the demo story (and the story never blocks them).
 "use strict";
 
-// FIPS 204, Table 1: expected number of repetitions of the signing loop.
-const MLDSA_EXPECTED = { "ML-DSA-44": 4.25, "ML-DSA-65": 5.1, "ML-DSA-87": 3.85 };
 const MLDSA_PARTS = { c_tilde: "c̃ (commitment hash)", z: "z (response)", h: "h (hint)" };
-const GATE_ORDER = ["z", "r0", "ct0", "hint"];
 const GATE_REJECT = { z: "z too large", r0: "r0 too large", ct0: "c·t0 too large", hint: "too many hints" };
-// FIPS 205, Table 2: number of hypertree layers d, for the fault picker before the first run
-// (rebuilt from the response's params after every run).
-const SLH_LAYERS = {
-  "SLH-DSA-SHA2-128s": 7,
-  "SLH-DSA-SHA2-128f": 22,
-  "SLH-DSA-SHAKE-128s": 7,
-  "SLH-DSA-SHAKE-128f": 22,
-  "SLH-DSA-SHA2-192f": 22,
-  "SLH-DSA-SHA2-256s": 8,
-  "SLH-DSA-SHA2-256f": 17,
-};
 const ANATOMY_ROLES = ["original", "signed", "tampered", "forged", "shadowed"];
 
 const lab = {
+  layers: new Map(), // SLH-DSA algorithm -> number of hypertree layers d, served by /api/algorithms
   slhRuns: new Map(), // algorithm -> last liboqs run this session (for the s-vs-f comparison)
+  treeObserver: null, // ResizeObserver of the tree on screen, replaced on every redraw
   mapKeys: new WeakMap(), // container -> key of the byte map it currently shows
   runTokens: new WeakMap(), // panel -> number of its latest request (latest request wins)
 };
@@ -148,7 +136,7 @@ function renderMldsa(res) {
   const box = $("#mldsa-result");
   box.textContent = "";
   const p = res.params;
-  const expected = MLDSA_EXPECTED[res.algorithm];
+  const expected = res.expected_iterations;
 
   const summary = el("div", { class: "lab-summary" },
     stat("Attempts", fmtInt(res.attempt_count), `expected (FIPS 204): ${expected}`, "count"),
@@ -173,7 +161,7 @@ function renderMldsa(res) {
     ...labels.map((l) => el("th", { scope: "col", text: l })), el("th", { scope: "col", text: "Outcome" }));
   const body = el("tbody");
   for (const a of res.attempts) {
-    const failAt = a.failed_gate ? GATE_ORDER.indexOf(a.failed_gate) : -1;
+    const failAt = a.gates.findIndex((g) => g.name === a.failed_gate);
     const accepted = a.failed_gate === null;
     const row = el("tr", { class: `attempt ${accepted ? "accepted" : "rejected"}`, "data-index": String(a.index) });
     row.style.setProperty("--i", String(Math.min(a.index - 1, 12)));
@@ -201,7 +189,7 @@ function renderMldsa(res) {
 
 function fillFlipOptions(layers) {
   const select = $("#slhdsa-flip");
-  const d = layers || SLH_LAYERS[$("#slhdsa-alg").value];
+  const d = layers || lab.layers.get($("#slhdsa-alg").value) || 0;
   const keep = select.value;
   select.textContent = "";
   select.append(el("option", { value: "", text: "No fault" }), el("option", { value: "fors", text: "Flip a byte in FORS" }));
@@ -406,9 +394,12 @@ function drawHypertree(holder, res) {
     requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.add("drawn")));
   };
   draw(true);
-  new ResizeObserver(() => {
+  lab.treeObserver?.disconnect(); // only the latest tree stays observed
+  const observer = new ResizeObserver(() => {
     if (Math.round(holder.clientWidth) !== width && holder.clientWidth > 0) draw(false);
-  }).observe(holder);
+  });
+  observer.observe(holder);
+  lab.treeObserver = observer;
 }
 
 function renderSlhdsa(res) {
@@ -604,4 +595,8 @@ function insideShown(doc) {
   $("#slhdsa-alg").addEventListener("change", () => fillFlipOptions());
   $("#anatomy-doc").addEventListener("change", showAnatomy);
   fillFlipOptions();
+  api("GET", "/api/algorithms").then((r) => {
+    for (const a of r.algorithms) if (a.hypertree_layers) lab.layers.set(a.name, a.hypertree_layers);
+    fillFlipOptions();
+  }).catch(() => {});
 })();

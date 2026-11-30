@@ -256,15 +256,12 @@ select {
   box-shadow: var(--lift);
   font-size: var(--fs-sm);
 }
-.fault-result[data-caught="false"] { border-left-color: var(--invalid); }
 .fault-title { display: flex; align-items: center; gap: 0.5rem; font-weight: 750; color: var(--valid); }
-.fault-result[data-caught="false"] .fault-title { color: var(--invalid); }
 .fault-title .mark {
   width: 1.25rem; height: 1.25rem; flex: none; border-radius: 50%;
   display: grid; place-items: center;
   background: var(--valid); color: var(--paper); font-size: 0.75rem; font-weight: 800;
 }
-.fault-result[data-caught="false"] .fault-title .mark { background: var(--invalid); }
 .fault-line { margin-top: 0.35rem; }
 .fault-out { margin-top: 0.35rem; font-weight: 700; }
 .fault-out.ok { color: var(--valid); }

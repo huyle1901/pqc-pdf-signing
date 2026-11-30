@@ -95,7 +95,11 @@ class UnifiedSigner:
             return False
 
     def sizes(self) -> dict[str, int]:
-        """Nominal pk/sk/sig sizes in bytes (classical/hybrid: from a fresh key + signature)."""
+        """Nominal pk/sk/sig sizes in bytes.
+
+        Backends with fixed sizes report them directly (ECDSA: DER sizes with the signature
+        upper bound); only RSA is probed with a fresh key and one signature.
+        """
         nominal = self._backend.nominal_sizes()
         if nominal is not None:
             pk, sk, sig = nominal

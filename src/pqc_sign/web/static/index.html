@@ -103,12 +103,12 @@
           <div class="scene">
             <p>Mallory appends a revision that shows 9,000,000 and leaves the signed bytes untouched.</p>
             <div class="actions">
-              <button type="button" class="danger" data-action="shadow">Shadow update as Mallory</button>
+              <button type="button" class="danger" data-action="shadow" data-scene="shadow">Shadow update as Mallory</button>
             </div>
             <p class="hint" id="shadow-hint" hidden>Needs the sample contract: this document has no 1,000,000 amount to rewrite.</p>
           </div>
           <div class="scene">
-            <p>A glitch flips one byte while an SLH-DSA signature is computed. The signer checks its own signature before writing the PDF.</p>
+            <p>Simulated fault: one bit of the finished SLH-DSA signature is flipped before the signer's self-check. The signer verifies its own signature before writing the PDF.</p>
             <div class="actions">
               <button type="button" class="danger" data-action="fault">Inject a signing fault</button>
             </div>
@@ -272,7 +272,7 @@
       <p class="lab-status sr-only" role="status"></p>
       <p class="lab-intro">An SLH-DSA signature is a path (FIPS 205). The message selects a FORS key; a leaf of a layer-0 tree signs it, each tree's root is signed by a leaf of the tree above, and d layers later the path reaches the public root. liboqs signs; the path is recomputed from the signature bytes.</p>
       <div class="lab-result" id="slhdsa-result">
-        <p class="lab-empty">Sign a message to trace its path up the hypertree. Pick a fault to flip one byte of the signature.</p>
+        <p class="lab-empty">Sign a message to trace its path up the hypertree. Pick a fault to flip one bit of the signature.</p>
       </div>
     </section>
 

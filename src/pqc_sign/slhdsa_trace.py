@@ -301,6 +301,14 @@ def _layout(p: SlhParams) -> dict[str, tuple[int, int]]:
     return out
 
 
+def layout(algorithm: str) -> dict[str, tuple[int, int]]:
+    """Byte ranges of R, FORS and each hypertree layer in a signature of ``algorithm``."""
+    p = PARAMS.get(algorithm)
+    if p is None:
+        raise ValueError(f"{algorithm} is not a pure SLH-DSA parameter set")
+    return _layout(p)
+
+
 @dataclass
 class _Replay:
     idx_tree: int

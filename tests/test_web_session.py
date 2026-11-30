@@ -401,7 +401,12 @@ def test_fault_with_lab_key_when_alice_not_slh(session):
     layer = int(r["target"].removeprefix("layer:"))
     assert 0 <= layer < 22 and r["offset"] > 0
     # user-facing text is built from the structured fields; the raw exception stays in "reason"
-    assert "self-check" in r["reason"] and "self-check" not in r["detail"]
+    assert "faulty signature or mismatched key" in r["reason"]
+    assert "faulty signature or mismatched key" not in r["detail"]
+    assert (
+        "Simulated fault: one bit" in r["detail"]
+        and "before the signer's self-check" in r["detail"]
+    )
     assert f"layer {layer}" in r["detail"] and "(" not in r["detail"]
     assert session.state()["documents"] == before
 
@@ -586,3 +591,41 @@ def test_anatomy_marks_the_flipped_byte_of_an_upload(session, tmp_path):
     session.sign()
     offset = session.tamper()["offset"]
     assert [m["offset"] for m in session.anatomy("tampered")["marks"]] == [offset]
+
+
+def test_second_lab_run_is_refused_while_one_is_running(session, monkeypatch):
+    import threading
+
+    import pqc_sign.web.session as mod
+
+    started, release = threading.Event(), threading.Event()
+    real = mod.trace_signing
+
+    def slow(*args, **kwargs):
+        started.set()
+        assert release.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mod, "trace_signing", slow)
+    t = threading.Thread(target=lambda: session.lab_mldsa("ML-DSA-44", "x"))
+    t.start()
+    try:
+        assert started.wait(30)
+        for call in (
+            lambda: session.lab_mldsa("ML-DSA-44", "y"),
+            lambda: session.lab_slhdsa("SLH-DSA-SHA2-128f", "y"),
+            session.fault,
+        ):
+            with pytest.raises(StepError, match="lab run is in progress"):
+                call()
+    finally:
+        release.set()
+        t.join(30)
+    assert session.lab_mldsa("ML-DSA-44", "z")["attempt_count"] >= 1  # the lock was released
+
+
+def test_lab_mldsa_serves_the_expected_iterations(session):
+    from pqc_sign.rejection import EXPECTED_ITERATIONS
+
+    r = session.lab_mldsa("ML-DSA-65", "x")
+    assert r["expected_iterations"] == EXPECTED_ITERATIONS["ML-DSA-65"]

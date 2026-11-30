@@ -634,7 +634,7 @@ def shadow_supported(data: bytes, find: str) -> bool:
 
 
 class FaultySigner:
-    """Demo double for a fault during signing: one signature byte is flipped.
+    """Demo double for a fault during signing: one bit of the finished signature is flipped.
 
     Models the fault attacks on SLH-DSA signing (e.g. Rowhammer, 2025): a faulty signature can
     leak forgeable material, so a signer must verify what it produced before releasing it.

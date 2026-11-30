@@ -364,7 +364,7 @@ def test_inside_tabs_keyboard(server, browser):
 def test_lab_error_shown_inline_and_busy_does_not_block_story(server, browser):
     page = browser.new_page(viewport={"width": 1280, "height": 720})
     _open(page, server)
-    page.fill("#mldsa-msg", "é" * 600)  # 1,200 bytes of UTF-8: over the 1 KiB limit
+    page.fill("#mldsa-msg", "é" * 600)  # 1,200 bytes of UTF-8: over the 1,024-byte limit
     page.get_by_role("button", name="Sign with the reference implementation").click()
     _lab_idle(page, "panel-mldsa")
     page.wait_for_function("document.querySelector('#panel-mldsa > .error').textContent.length > 0")
@@ -483,10 +483,10 @@ def test_anatomy_latest_selection_wins(server, browser):
                 : original(url, ...rest);
         }"""
     )
-    page.select_option("#anatomy-doc", "signed")
-    page.select_option("#anatomy-doc", "original")
-    _lab_idle(page, "panel-anatomy")
-    page.wait_for_timeout(1500)  # let the stale response arrive
+    with page.expect_response(lambda r: "/api/anatomy/signed" in r.url):
+        page.select_option("#anatomy-doc", "signed")
+        page.select_option("#anatomy-doc", "original")
+        _lab_idle(page, "panel-anatomy")
     assert page.input_value("#anatomy-doc") == "original"
     assert page.get_attribute("#anatomy-result", "data-role") == "original"
     assert page.locator("#anatomy-result .bytebar .seg").count() == 1

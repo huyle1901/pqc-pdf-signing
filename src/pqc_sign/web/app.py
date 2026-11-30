@@ -18,6 +18,7 @@ from pypdf.errors import PyPdfError
 
 from pqc_sign.algorithms import ALGORITHMS
 from pqc_sign.crypto_wrapper import UnifiedSigner
+from pqc_sign.slhdsa_trace import PARAMS
 from pqc_sign.web import session as session_mod
 from pqc_sign.web.limits import BodyLimit
 from pqc_sign.web.session import ROLES, DemoSession, StepError, UploadTooLarge
@@ -61,6 +62,7 @@ def _algorithm_rows() -> list[dict]:
                 "pk_bytes": sizes["pk_bytes"],
                 "sig_bytes": sizes["sig_bytes"],
                 "sig_is_upper_bound": a.signature_size_is_upper_bound,
+                "hypertree_layers": PARAMS[a.name].d if a.name in PARAMS else None,
             }
         )
     return rows

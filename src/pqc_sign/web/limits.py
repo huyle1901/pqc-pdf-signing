@@ -44,9 +44,9 @@ class BodyLimit:
 
         async def counting_receive() -> Message:
             nonlocal seen, refused
-            event = await receive()
             if refused:
                 return {"type": "http.disconnect"}
+            event = await receive()
             if event["type"] == "http.request":
                 seen += len(event.get("body", b""))
                 if seen > max_bytes and not started:

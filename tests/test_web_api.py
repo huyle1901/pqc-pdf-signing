@@ -103,7 +103,11 @@ def test_algorithms_endpoint_17_rows(client):
         "pk_bytes": 1952,
         "sig_bytes": 3309,
         "sig_is_upper_bound": False,
+        "hypertree_layers": None,
     }
+    layers = {r["name"]: r["hypertree_layers"] for r in rows if r["hypertree_layers"]}
+    assert layers["SLH-DSA-SHA2-128f"] == 22 and layers["SLH-DSA-SHA2-256s"] == 8
+    assert "HashSLH-DSA-SHA2-128f" not in layers
 
 
 def test_index_and_assets_have_no_external_urls(client):

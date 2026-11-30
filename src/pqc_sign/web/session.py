@@ -7,6 +7,7 @@ Mallory forges.
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import functools
 import io
@@ -41,7 +42,9 @@ from pqc_sign.pdf_signer import (
     verify_bytes,
 )
 from pqc_sign.pki import issue_certificate
+from pqc_sign.rejection import EXPECTED_ITERATIONS
 from pqc_sign.slhdsa_trace import PARAMS, trace_signature
+from pqc_sign.slhdsa_trace import layout as slhdsa_layout
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 DERIVED_ROLES = ("tampered", "forged", "shadowed")  # documents derived from "signed"
@@ -106,6 +109,16 @@ class DemoSession:
         self._lab_lock = threading.Lock()  # labs never take the story lock while computing
         self._lab_keys: dict[str, KeyPair] = {}
         self.reset()
+
+    @contextlib.contextmanager
+    def _lab_run(self):
+        """Labs run one at a time; a second request is refused instead of queueing behind it."""
+        if not self._lab_lock.acquire(blocking=False):
+            raise StepError("a lab run is in progress; wait for it to finish")
+        try:
+            yield
+        finally:
+            self._lab_lock.release()
 
     # ------------------------------------------------------------------ state
 
@@ -520,7 +533,7 @@ class DemoSession:
     def lab_mldsa(self, algorithm: str, message: str) -> dict:
         data = self._lab_message(message)
         parameters = mldsa_params(algorithm)  # ValueError unless ML-DSA-44/65/87
-        with self._lab_lock:
+        with self._lab_run():
             trace = trace_signing(algorithm, data)
             with UnifiedSigner(algorithm) as s:
                 verified = s.verify(data, trace.signature, trace.public_key)
@@ -548,6 +561,7 @@ class DemoSession:
             "algorithm": algorithm,
             "message_bytes": len(data),
             "params": parameters,
+            "expected_iterations": EXPECTED_ITERATIONS[algorithm],
             "attempts": attempts,
             "attempt_count": len(attempts),
             "signature_bytes": len(trace.signature),
@@ -581,7 +595,7 @@ class DemoSession:
         if params is None:
             raise ValueError(f"{algorithm!r} is not a pure SLH-DSA parameter set")
         part = self._flip_part(flip, params.d)
-        with self._lab_lock:
+        with self._lab_run():
             kp = self._lab_key(algorithm)
             with UnifiedSigner(algorithm) as s:
                 s.load_keypair(kp)
@@ -590,8 +604,7 @@ class DemoSession:
                 sign_ms = _ms(start)
             shown, flipped, reference = genuine, None, None
             if part is not None:
-                layout = trace_signature(algorithm, data, genuine, kp.public_key).layout
-                lo, hi = layout[part]
+                lo, hi = slhdsa_layout(algorithm)[part]
                 offset = (lo + hi) // 2
                 corrupted = bytearray(genuine)
                 corrupted[offset] ^= 0x01
@@ -626,7 +639,7 @@ class DemoSession:
     def fault(self) -> dict:
         with self._lock:
             alice = self.alice
-        with self._lab_lock:
+        with self._lab_run():
             if alice is not None and alice.algorithm in PARAMS:
                 kp = alice
             else:
@@ -634,9 +647,8 @@ class DemoSession:
             params = PARAMS[kp.algorithm]
             with UnifiedSigner(kp.algorithm) as s:
                 s.load_keypair(kp)
-                probe = trace_signature(kp.algorithm, b"probe", s.sign(b"probe"), kp.public_key)
                 layer = params.d // 2
-                lo, hi = probe.layout[f"layer{layer}"]
+                lo, hi = slhdsa_layout(kp.algorithm)[f"layer{layer}"]
                 offset = (lo + hi) // 2
                 with tempfile.TemporaryDirectory() as tmp:
                     contract = make_contract_pdf(Path(tmp) / "contract.pdf").read_bytes()
@@ -651,8 +663,9 @@ class DemoSession:
             "algorithm": kp.algorithm,
             "target": f"layer:{layer}",
             "offset": offset,
-            "detail": f"One byte in hypertree layer {layer} was flipped during signing; "
-            "the signer refused to release the document.",
+            "detail": f"Simulated fault: one bit of the finished signature, in hypertree layer "
+            f"{layer}, is flipped before the signer's self-check; the signer refused to release "
+            "the document.",
             "reason": reason,
             "written": False,
         }
