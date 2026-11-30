@@ -154,11 +154,16 @@ def _size_speed(rows: list[dict]) -> list[dict]:
                 "family": r["family"],
                 "pk_bytes": None,
                 "sig_bytes": None,
+                "sig_bytes_min": None,
+                "sig_bytes_max": None,
             },
         )
         p["pk_bytes"] = _int(r["pk_bytes"]) if p["pk_bytes"] is None else p["pk_bytes"]
         if r["operation"] == "sign":
-            p["sig_bytes"] = _int(r["sig_bytes"])
+            # exp1_summary holds the mean over the signatures (a decimal for ECDSA and hybrids)
+            p["sig_bytes"] = _num(r["sig_bytes"])
+            p["sig_bytes_min"] = _int(r["sig_bytes_min"])
+            p["sig_bytes_max"] = _int(r["sig_bytes_max"])
         p[r["operation"]] = {
             "median_ms": _num(r["median_ms"]),
             "p5_ms": _num(r["p5_ms"]),

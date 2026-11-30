@@ -9,7 +9,8 @@ OPS = ("keygen", "sign", "verify")
 ALGS = {"RSA-2048": "classical", "ML-DSA-44": "ml-dsa", "ML-DSA-65": "ml-dsa"}
 
 
-def _summary(run_id, algs):
+def _summary(run_id, algs, sig=None):
+    sig = sig or {}
     rows = []
     for i, (alg, fam) in enumerate(algs.items()):
         for j, op in enumerate(OPS):
@@ -23,6 +24,10 @@ def _summary(run_id, algs):
                     "sig_bytes_min": None, "sig_bytes_max": None,
                 }
             )  # fmt: skip
+            if op == "sign" and alg in sig:  # (mean, min, max) of a variable-length signature
+                rows[-1].update(
+                    zip(("sig_bytes", "sig_bytes_min", "sig_bytes_max"), sig[alg], strict=True)
+                )
     return rows
 
 
@@ -60,14 +65,15 @@ def _bloat(run_id):
 
 
 def make_run(
-    root, run_id, created="2026-11-11T01:00:00Z", complete=True, algs=None, counts=None, skip=None
-):
+    root, run_id, created="2026-11-11T01:00:00Z", complete=True, algs=None, counts=None, skip=None,
+    sig=None,
+):  # fmt: skip
     d = root / run_id
     d.mkdir(parents=True)
     env = {"run_id": run_id, "profile": {"name": "quick"}, "timestamp_utc": created, "cpu": "X"}
     (d / "env.json").write_text(json.dumps(env))
     builders = {
-        "exp1_summary.csv": lambda: _summary(run_id, algs or ALGS),
+        "exp1_summary.csv": lambda: _summary(run_id, algs or ALGS, sig),
         "exp1_mldsa_rejections.csv": lambda: _rejections(run_id, counts or [1, 2, 2, 3, 5]),
         "exp2_filesize_impact.csv": lambda: _filesize(run_id),
         "exp3_pdf_bloat.csv": lambda: _bloat(run_id),

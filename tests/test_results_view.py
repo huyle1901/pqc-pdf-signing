@@ -264,3 +264,17 @@ def test_families_payload_is_a_copy(tmp_path):
     make_run(tmp_path, "r")
     results_view.load_run(tmp_path, "r")["families"]["x"] = "#000"
     assert "x" not in algorithms.FAMILY_COLORS
+
+
+def test_signature_size_is_the_mean_not_truncated(tmp_path):
+    d = make_run(tmp_path, "r")
+    rows = _summary("r", ALGS)
+    for row in rows:
+        if row["algorithm"] == "RSA-2048" and row["operation"] == "sign":
+            row["sig_bytes"], row["sig_bytes_min"], row["sig_bytes_max"] = 70.6, 70, 72
+    write_csv(d / "exp1_summary.csv", rows)
+    data = results_view.load_run(tmp_path, "r")
+    rsa = data["size_speed"][0]
+    assert (rsa["sig_bytes"], rsa["sig_bytes_min"], rsa["sig_bytes_max"]) == (70.6, 70, 72)
+    fixed = data["size_speed"][1]
+    assert fixed["sig_bytes"] == 301 and fixed["sig_bytes_min"] is None

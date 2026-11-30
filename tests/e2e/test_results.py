@@ -245,6 +245,17 @@ def test_run_picker_switches_data(results_server, browser, tmp_path):
     page.close()
 
 
+def test_scatter_readout_shows_a_decimal_mean_signature_size(results_server, browser, tmp_path):
+    make_run(tmp_path, "run", algs={"ECDSA-P256": "classical"}, sig={"ECDSA-P256": (70.6, 70, 72)})
+    page, errors, foreign = _open(browser, results_server(tmp_path))
+    page.locator("#chart-size-speed .mark").first.focus()
+    assert "mean 70.6 B (range 70–72 B)" in _readout(page, "size-speed")
+    page.locator("#chart-size-speed .table-toggle").click()
+    assert "70.6 B (70–72)" in page.inner_text("#chart-size-speed .chart-table")
+    assert errors == [] and foreign == []
+    page.close()
+
+
 def test_standards_panel_rows_match_json(server, browser):
     page, errors, foreign = _open(browser, server)
     registry = page.request.get(server + "api/algorithms").json()["algorithms"]

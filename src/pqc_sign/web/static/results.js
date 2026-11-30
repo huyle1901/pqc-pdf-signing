@@ -65,6 +65,15 @@ function plusPct(v) {
   return v == null ? "–" : `+${fmtNum(v, 1)}%`;
 }
 
+// Signature size of a point: the mean over the run's signatures, with the observed range when
+// the size varies (ECDSA DER and hybrids), e.g. "70.6 B (range 70–72 B)".
+function fmtMeanSig(pt, short) {
+  const varies = pt.sig_bytes_min != null && pt.sig_bytes_max != null && pt.sig_bytes_min !== pt.sig_bytes_max;
+  if (!varies) return fmtBytes(pt.sig_bytes);
+  const range = `${fmtInt(pt.sig_bytes_min)}–${fmtInt(pt.sig_bytes_max)}`;
+  return short ? `${fmtBytes(pt.sig_bytes)} (${range})` : `mean ${fmtBytes(pt.sig_bytes)} (range ${range} B)`;
+}
+
 function fmtAxisMs(v) {
   return v.toLocaleString("en-US", { maximumFractionDigits: 4 });
 }
@@ -271,9 +280,9 @@ function renderSizeSpeed() {
       label: pt.algorithm,
       text: pt.algorithm,
       data: { label: pt.algorithm, x: pt.sig_bytes, y: t.median_ms },
-      readout: `${pt.algorithm} (${RESULT_FAMILIES[pt.family] || pt.family}): signature ${fmtBytes(pt.sig_bytes)}; ` +
+      readout: `${pt.algorithm} (${RESULT_FAMILIES[pt.family] || pt.family}): signature ${fmtMeanSig(pt)}; ` +
         `median ${noun} ${fmtMs(t.median_ms)} (p5 ${fmtMs(t.p5_ms)}, p95 ${fmtMs(t.p95_ms)}, n = ${fmtNum(t.n, 0)}).`,
-      row: [pt.algorithm, RESULT_FAMILIES[pt.family] || pt.family, fmtBytes(pt.sig_bytes), fmtMs(t.median_ms), fmtMs(t.p5_ms), fmtMs(t.p95_ms), fmtNum(t.n, 0)],
+      row: [pt.algorithm, RESULT_FAMILIES[pt.family] || pt.family, fmtMeanSig(pt, true), fmtMs(t.median_ms), fmtMs(t.p5_ms), fmtMs(t.p95_ms), fmtNum(t.n, 0)],
       shapes: [{ type: "point", x: pt.sig_bytes, y: t.median_ms, shape: FAMILY_SHAPES[pt.family], color: p.families[pt.family] }],
     };
   });
@@ -287,14 +296,14 @@ function renderSizeSpeed() {
     legend: familyLegend(families),
     empty: emptyReason("size-speed"),
     columns: [
-      { label: "Algorithm" }, { label: "Family" }, { label: "Signature", num: true },
+      { label: "Algorithm" }, { label: "Family" }, { label: "Signature (mean, range)", num: true },
       { label: `Median ${noun}`, num: true }, { label: "p5", num: true }, { label: "p95", num: true }, { label: "n", num: true },
     ],
     panels: [{
       key: "all",
       plot: {
         caption: `Signature size against median ${noun} time, one point per algorithm`,
-        x: { type: "log", label: "Signature size (bytes, log scale)" },
+        x: { type: "log", label: "Mean signature size (bytes, log scale)" },
         y: { type: "log", label: `Median ${noun} time (ms, log scale)`, tickFmt: fmtAxisMs },
         marks, aspect: (w) => (w < 640 ? 0.95 : 0.5), minRows: 18, maxRows: 34,
       },
