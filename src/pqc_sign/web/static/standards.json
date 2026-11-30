@@ -37,10 +37,11 @@
       },
       "rfcs": [],
       "cnsa2": {
-        "fit": "not stated",
-        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
+        "fit": "no",
+        "note": "CNSA 2.0 requires exclusive post-quantum use (2030/2033) and specifies ML-DSA-87; a classical signature therefore does not meet it.",
         "source": "cnsa2-vendor-summary",
-        "confidence": "secondary"
+        "confidence": "secondary",
+        "derived": true
       },
       "note": "Classical; phased out under ETSI and needs a hybrid or replacement for validity beyond 2030."
     },
@@ -54,10 +55,11 @@
       },
       "rfcs": [],
       "cnsa2": {
-        "fit": "not stated",
-        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
+        "fit": "no",
+        "note": "CNSA 2.0 requires exclusive post-quantum use (2030/2033) and specifies ML-DSA-87; a classical signature therefore does not meet it.",
         "source": "cnsa2-vendor-summary",
-        "confidence": "secondary"
+        "confidence": "secondary",
+        "derived": true
       },
       "note": "Classical; above the ETSI 3,000-bit threshold but still needs hybridising for validity beyond 2030."
     },
@@ -71,10 +73,11 @@
       },
       "rfcs": [],
       "cnsa2": {
-        "fit": "not stated",
-        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
+        "fit": "no",
+        "note": "CNSA 2.0 requires exclusive post-quantum use (2030/2033) and specifies ML-DSA-87; a classical signature therefore does not meet it.",
         "source": "cnsa2-vendor-summary",
-        "confidence": "secondary"
+        "confidence": "secondary",
+        "derived": true
       },
       "note": "Classical; must be hybridised or replaced where signature validity extends beyond 2030."
     },
@@ -88,10 +91,11 @@
       },
       "rfcs": [],
       "cnsa2": {
-        "fit": "not stated",
-        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
+        "fit": "no",
+        "note": "CNSA 2.0 requires exclusive post-quantum use (2030/2033) and specifies ML-DSA-87; a classical signature therefore does not meet it.",
         "source": "cnsa2-vendor-summary",
-        "confidence": "secondary"
+        "confidence": "secondary",
+        "derived": true
       },
       "note": "Classical; must be hybridised or replaced where signature validity extends beyond 2030."
     },
@@ -417,7 +421,7 @@
       ],
       "cnsa2": {
         "fit": "not stated",
-        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
+        "note": "CNSA 2.0 requires exclusive post-quantum use (2030/2033); the cited sources state no position on hybrid schemes.",
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },
@@ -451,7 +455,7 @@
       ],
       "cnsa2": {
         "fit": "not stated",
-        "note": "No CNSA 2.0 position for classical or hybrid schemes is stated in the cited sources.",
+        "note": "CNSA 2.0 requires exclusive post-quantum use (2030/2033); the cited sources state no position on hybrid schemes.",
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },

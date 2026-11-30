@@ -155,6 +155,17 @@ def test_standards_pinned_facts():
     assert algs["ECDSA-P256"]["etsi_ades"]["status"] == "not stated"
     assert algs["ML-DSA-87"]["cnsa2"]["fit"] == "yes"
     assert algs["ML-DSA-44"]["cnsa2"]["fit"] == "no"
+    classical_note = (
+        "CNSA 2.0 requires exclusive post-quantum use (2030/2033) and specifies ML-DSA-87"
+    )
+    for n in ("RSA-2048", "RSA-3072", "ECDSA-P256", "ECDSA-P384"):
+        cnsa = algs[n]["cnsa2"]
+        assert (cnsa["fit"], cnsa["derived"]) == ("no", True), n
+        assert classical_note in cnsa["note"], n
+    for n in ("Hybrid-ECDSA-P256+ML-DSA-44", "Composite-ML-DSA-65-ECDSA-P256"):
+        cnsa = algs[n]["cnsa2"]
+        assert cnsa["fit"] == "not stated" and "derived" not in cnsa, n
+        assert "exclusive post-quantum use" in cnsa["note"], n
     for n in ("SLH-DSA-SHA2-192f", "SLH-DSA-SHAKE-128s", "HashSLH-DSA-SHA2-128f"):
         assert algs[n]["cnsa2"]["fit"] == "no"
     assert 10073 in {r["number"] for r in algs["Composite-ML-DSA-65-ECDSA-P256"]["rfcs"]}
