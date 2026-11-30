@@ -251,11 +251,19 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     import uvicorn
 
     from pqc_sign.web.app import create_app
+    from pqc_sign.web.recording_keys import RecordingKeys
 
     workdir = None
     if args.recording:
         workdir = Path.home() / ".pqc-notary-recording"
-        print(f"recording keys kept in {workdir / 'keys'}")
+        keys = workdir / "keys"
+        try:
+            RecordingKeys(
+                keys
+            )  # creates the private directory: fail here, not on the first request
+        except OSError as e:
+            raise CliError(f"cannot use the recording key directory {keys}: {e.strerror}") from e
+        print(f"recording keys kept in {keys}")
     url = f"http://{args.host}:{args.port}/"
     print(f"PQC Notary demo UI on {url}  (Ctrl+C to stop)")
     if not args.no_open:

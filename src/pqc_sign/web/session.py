@@ -145,6 +145,8 @@ class DemoSession:
     @_locked
     def reset(self) -> dict:
         self.workdir.mkdir(parents=True, exist_ok=True)
+        if self._keys is not None:
+            self._keys.clear_notice()
         # Bob trusts this CA, not individual keys. Loaded before anything is deleted.
         ca, _ = self._keypair_for("ca", CA_ALGORITHM)
         for child in self.workdir.iterdir():

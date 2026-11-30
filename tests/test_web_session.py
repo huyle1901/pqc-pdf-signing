@@ -841,3 +841,45 @@ def test_keygen_without_recording_is_always_generated(session):
     for _ in range(2):
         res = session.keygen("ML-DSA-44")
         assert res["key_source"] == "generated" and res["keygen_ms"] > 0
+
+
+def test_notice_names_the_reason(tmp_path):
+    ws = tmp_path / "ws"
+    s = DemoSession(ws, recording=True)
+    s.create_contract()
+    s.keygen("ML-DSA-44")
+    s.keygen("ML-DSA-65")
+    _key_file(ws, "alice-ML-DSA-44").write_bytes(b"\xff garbage")
+    s.keygen("ML-DSA-44")
+    assert "unreadable" in s.state()["recording_notice"]
+    s.reset()
+    assert s.state()["recording_notice"] is None  # a reset starts with a clean notice
+    _key_file(ws, "alice-ML-DSA-44").write_bytes(_key_file(ws, "alice-ML-DSA-65").read_bytes())
+    s.create_contract()
+    s.keygen("ML-DSA-44")
+    notice = s.state()["recording_notice"]
+    assert "alice-ML-DSA-44" in notice and "ML-DSA-65" in notice and "unreadable" not in notice
+
+
+def test_notice_collects_several_events(tmp_path):
+    ws = tmp_path / "ws"
+    s = DemoSession(ws, recording=True)
+    s.create_contract()
+    s.keygen("ML-DSA-44")
+    _key_file(ws, "alice-ML-DSA-44").write_text("garbage")
+    _key_file(ws, "ca-ML-DSA-87").write_text("garbage")
+    s.reset()  # regenerates the CA
+    s.create_contract()
+    s.keygen("ML-DSA-44")  # regenerates Alice
+    notice = s.state()["recording_notice"]
+    assert "ca-ML-DSA-87" in notice and "alice-ML-DSA-44" in notice
+
+
+def test_recording_store_tightens_an_existing_directory_and_drops_leftovers(tmp_path):
+    keys = tmp_path / "ws" / "keys"
+    (keys / ".tmp-abc123").mkdir(parents=True)
+    (keys / ".tmp-abc123" / "half.key.json").write_text("{}")
+    keys.chmod(0o755)
+    DemoSession(tmp_path / "ws", recording=True)
+    assert keys.stat().st_mode & 0o777 == 0o700
+    assert not list(keys.glob(".tmp-*"))

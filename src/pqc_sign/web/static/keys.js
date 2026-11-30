@@ -12,8 +12,8 @@ function isBusy() {
   return ui.busy || document.body.getAttribute("aria-busy") === "true";
 }
 
-function adjacentDoc(step) {
-  const at = DOC_ORDER.indexOf(ui.currentDoc);
+function adjacentDoc(step, from = ui.currentDoc) {
+  const at = DOC_ORDER.indexOf(from);
   for (let i = at + step; i >= 0 && i < DOC_ORDER.length; i += step) {
     if (docAvailable(DOC_ORDER[i])) return DOC_ORDER[i];
   }
@@ -182,7 +182,6 @@ function trapTab(e) {
 // ------------------------------------------------------------------ stage mode
 
 const stageOn = () => document.body.classList.contains("stage");
-let fullscreenByStage = false;
 
 function setStage(on) {
   document.body.classList.toggle("stage", on);
@@ -194,11 +193,10 @@ function setStage(on) {
     localStorage.setItem(STAGE_KEY, on ? "1" : "0");
   } catch (_) { /* storage may be blocked: stage mode still works for this page */ }
   try {
+    // Leaving fullscreen by the browser (Esc) keeps stage mode; only the S key or Esc on the page ends it.
     if (on && document.fullscreenEnabled && !document.fullscreenElement) {
-      fullscreenByStage = true;
-      document.documentElement.requestFullscreen().catch(() => { fullscreenByStage = false; });
+      document.documentElement.requestFullscreen().catch(() => {});
     } else if (!on && document.fullscreenElement) {
-      fullscreenByStage = false;
       document.exitFullscreen().catch(() => {});
     }
   } catch (_) { /* no Fullscreen API: silent fallback */ }
@@ -217,17 +215,35 @@ function typingTarget(t) {
   return Boolean(t && (t.isContentEditable || (t.closest && t.closest("input, select, textarea, [contenteditable]"))));
 }
 
-// Focus moved by Tab (not by a click) makes Space activate the focused control natively.
+// Focus moved by Tab (not by a click) makes Space activate the focused control natively, or
+// scroll the focused region (a tabindex="0" box such as the page text or the attempts table).
 // :focus-visible cannot tell: it turns true on any key press, including the Space itself.
 let focusByKeyboard = false;
 
 function isKeyboardFocusedControl(t) {
-  return focusByKeyboard && Boolean(t.closest && t.closest("button, a, summary, [role=tab]"));
+  return focusByKeyboard && Boolean(t.closest && t.closest("button, a, summary, [role=tab], [tabindex='0']"));
+}
+
+// ArrowLeft/ArrowRight on a focused tab move between the tabs of its tab list (ARIA tabs pattern).
+function onTabArrow(e) {
+  const tab = e.target.closest && e.target.closest("[role=tab]");
+  if (!tab || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return false;
+  const role = tab.dataset.doc;
+  if (role) {
+    const next = adjacentDoc(e.key === "ArrowRight" ? 1 : -1, role);
+    if (next !== null) {
+      e.preventDefault();
+      showDocument(next);
+      $(`.doc-tabs [data-doc="${next}"]`).focus({ preventScroll: true });
+    }
+  }
+  return true; // the lab tabs handle their own arrows (lab.js)
 }
 
 function onKeydown(e) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
   if (typingTarget(e.target)) return;
+  if (onTabArrow(e)) return;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   // Space activates a control the keyboard focused; a control left focused by a mouse click does not.
   if (key === " " && isKeyboardFocusedControl(e.target)) return;
@@ -265,12 +281,6 @@ function initKeys() {
     $(".report").classList.remove("open");
     syncReportToggle();
     $("#report-toggle").focus({ preventScroll: true });
-  });
-  document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && fullscreenByStage && stageOn()) {
-      fullscreenByStage = false;
-      setStage(false);
-    }
   });
   let stored = null;
   try {

@@ -116,6 +116,10 @@ def create_app(workdir: Path | None = None, recording: bool = False) -> FastAPI:
         field = ".".join(str(p) for p in first["loc"] if p != "body" and not isinstance(p, int))
         return JSONResponse({"error": f"{field or 'request body'}: {first['msg']}"}, 400)
 
+    @app.exception_handler(OSError)
+    async def _disk(_: Request, exc: OSError) -> JSONResponse:
+        return JSONResponse({"error": f"file system error: {exc.strerror or exc}"}, 500)
+
     @app.exception_handler(ValueError)
     async def _value(_: Request, exc: ValueError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)

@@ -351,9 +351,100 @@ def test_focus_follows_the_view_in_stage_mode(server, browser):
         reachable = page.evaluate(
             """() => {
               const n = document.activeElement, s = getComputedStyle(n);
-              return s.display !== 'none' && s.visibility !== 'hidden' && n.getClientRects().length > 0
-                && n.closest('[hidden]') === null;
+              return s.display !== 'none' && s.visibility !== 'hidden'
+                && n.getClientRects().length > 0 && n.closest('[hidden]') === null;
             }"""
         )
         assert reachable
+    page.close()
+
+
+def _tab_to(page, selector: str) -> None:
+    """Move focus with the Tab key (so Space and arrows behave as for a keyboard user)."""
+    for _ in range(60):
+        page.keyboard.press("Tab")
+        if page.evaluate(f"document.activeElement.matches('{selector}')"):
+            return
+    raise AssertionError(f"could not Tab to {selector}")
+
+
+def test_space_scrolls_a_keyboard_focused_text_region(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.press("Space")  # contract
+    idle(page)
+    _tab_to(page, "#page-text")
+    page.keyboard.press("Space")  # native: scrolls the region, the story stays
+    idle(page)
+    assert _sign_state(page) == "contract"
+    page.click("body", position={"x": 5, "y": 400})  # focus leaves: Space is a story key again
+    page.keyboard.press("Space")
+    idle(page)
+    assert _sign_state(page) == "contract,key"
+    page.close()
+
+
+def test_arrows_move_between_document_tabs(server, browser):
+    page, _, _ = _load(browser, server)
+    for _ in range(3):
+        page.keyboard.press("Space")  # contract, key, sign
+        idle(page)
+    assert _sign_state(page) == "contract,key,sign"
+    _tab_to(page, '[data-doc="signed"]')
+    page.keyboard.press("ArrowLeft")
+    assert page.evaluate("document.activeElement.dataset.doc") == "original"
+    assert page.get_attribute('[data-doc="original"]', "aria-selected") == "true"
+    page.keyboard.press("ArrowRight")  # the next tab, not the next story step
+    assert page.evaluate("document.activeElement.dataset.doc") == "signed"
+    assert _sign_state(page) == "contract,key,sign"
+    page.close()
+
+
+def test_leaving_fullscreen_keeps_stage_mode(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.press("s")
+    page.wait_for_function("document.fullscreenElement !== null", timeout=3000)
+    page.evaluate(  # what Esc does in a real browser; wait until the change event was handled
+        """new Promise((done) => {
+          const settle = () => setTimeout(done, 100);
+          document.addEventListener("fullscreenchange", settle, { once: true });
+          document.exitFullscreen();
+        })"""
+    )
+    assert page.evaluate("document.fullscreenElement === null")
+    assert page.evaluate("document.body.classList.contains('stage')")
+    page.keyboard.press("s")
+    assert not page.evaluate("document.body.classList.contains('stage')")
+    page.close()
+
+
+def test_escape_with_the_overlay_open_closes_only_the_overlay(server, browser):
+    page, _, _ = _load(browser, server)
+    page.keyboard.press("s")
+    page.keyboard.press("?")
+    assert page.locator("dialog#shortcuts").is_visible()
+    page.keyboard.press("Escape")
+    assert not page.locator("dialog#shortcuts").is_visible()
+    assert page.evaluate("document.body.classList.contains('stage')")
+    page.close()
+
+
+def test_space_skips_the_unavailable_shadow_scene(server, browser):
+    page, _, _ = _load(browser, server)
+    page.select_option("#sample", "report")
+    page.get_by_role("button", name="Load sample").click()
+    idle(page)
+    for _ in range(2):
+        page.keyboard.press("Space")  # key, sign
+        idle(page)
+    page.keyboard.press("v")
+    idle(page)
+    for _ in range(2):
+        page.keyboard.press("Space")  # tamper, forge
+        idle(page)
+    page.keyboard.press("2")
+    assert page.evaluate("document.querySelector('.step.current').dataset.step") == "scenes"
+    assert page.locator("[data-action=shadow]").is_disabled()
+    page.keyboard.press("Space")  # the shadow scene is not available: the fault runs instead
+    idle(page)
+    assert page.locator("#fault-result").is_visible()
     page.close()

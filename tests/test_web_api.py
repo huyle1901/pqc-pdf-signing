@@ -1,3 +1,4 @@
+import os
 import re
 
 import pytest
@@ -407,3 +408,24 @@ def test_no_secret_key_in_any_response(tmp_path):
         needles += [base64.b64encode(secret[:48]), secret[:48]]
         for body in bodies:
             assert not any(n in body for n in needles)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_unwritable_key_store_is_a_json_error(tmp_path):
+    ws = tmp_path / "ws"
+    client = TestClient(create_app(ws, recording=True))
+    client.post("/api/contract")
+    (ws / "keys").chmod(0o500)
+    try:
+        r = client.post("/api/keygen", json={"algorithm": "ML-DSA-44"})
+    finally:
+        (ws / "keys").chmod(0o700)
+    assert r.status_code == 500
+    assert r.headers["content-type"].startswith("application/json")
+    assert "error" in r.json()
+
+
+def test_recording_badge_is_not_part_of_the_page_title(tmp_path):
+    html = TestClient(create_app(tmp_path / "ws")).get("/").text
+    assert "<h1>PQC Notary</h1>" in html
+    assert html.index('id="recording-badge"') > html.index("</h1>")

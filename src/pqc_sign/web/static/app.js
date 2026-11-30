@@ -142,10 +142,11 @@ const ACTION_STEP = {
   fault: "scenes",
 };
 
-// Story steps in order, each with the action the keyboard runs for it (the step's first action).
-const STEP_ORDER = Object.entries(ACTION_STEP)
-  .filter(([, step], i, all) => all.findIndex(([, s]) => s === step) === i)
-  .map(([action, step]) => [step, action]);
+// Story steps in order, each with its actions in order; the keyboard runs the first one available.
+const STEP_ORDER = [...new Set(Object.values(ACTION_STEP))].map((step) => [
+  step,
+  Object.keys(ACTION_STEP).filter((action) => ACTION_STEP[action] === step),
+]);
 
 // The one entry point for story actions: buttons and keyboard shortcuts both call it.
 function runAction(name) {
@@ -156,11 +157,11 @@ function runAction(name) {
 function nextStoryAction() {
   const st = ui.state;
   if (ui.busy || !st) return null;
-  for (const [step, action] of STEP_ORDER) {
+  for (const [step, names] of STEP_ORDER) {
     const s = stepState(step, st);
     if (!s.enabled || s.done) continue;
-    const button = $(`[data-action="${action}"]`);
-    return sceneAvailable(button, st) ? action : null;
+    const available = names.find((name) => sceneAvailable($(`[data-action="${name}"]`), st));
+    return available ?? null;
   }
   return null;
 }
