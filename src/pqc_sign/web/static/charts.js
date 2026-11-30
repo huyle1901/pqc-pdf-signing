@@ -264,7 +264,7 @@ const Charts = (() => {
           g.append(shapeNode(s.shape, sx, sy, r, attrs));
           grow(sx - r * 2, sx + r * 2, sy - r * 2, sy + r * 2);
           pointBoxes.push({ x: sx - r, y: sy - r, w: r * 2, h: r * 2 });
-          if (m.text) labelled.push({ text: m.text, sx, sy });
+          if (m.text) labelled.push({ text: m.text, sx, sy, own: pointBoxes.length - 1 });
         } else if (yBand) {
           const size = s.size ?? 1;
           const slotTop = y.rowTop(s.cat) + rows.labelH + (s.slot || 0) * rows.slotH;
@@ -303,13 +303,20 @@ const Charts = (() => {
     }
     svg.append(layer);
 
-    // point labels: right, left, above or below the point, whichever collides with nothing
-    const taken = [...pointBoxes];
+    // Point labels. Every mark gets one: candidate positions are tried in a fixed order (right,
+    // left, above, below, the four corners, then rings of offset positions joined to the mark by a
+    // short leader line) and the first that touches no other label or mark and lies inside the
+    // plot wins. When none is free the least-overlapping candidate is used, again with a leader.
+    const taken = [];
     const labels = svgEl("g", { class: "point-labels", "aria-hidden": "true" });
+    const area = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x))
+      * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    const inside = (o, w, h) => o.x >= left + 2 && o.x + w <= width - 2 && o.y >= 0 && o.y + h <= plotBottom;
     for (const l of labelled) {
       const w = textWidth(l.text, boldFont);
-      const h = fs * 1.05;
-      const options = [
+      const h = fs * 1.2;
+      const others = [...pointBoxes.filter((_, i) => i !== l.own), ...taken];
+      const direct = [
         { x: l.sx + r + 4, y: l.sy - h / 2, anchor: "start" },
         { x: l.sx - r - 4 - w, y: l.sy - h / 2, anchor: "end" },
         { x: l.sx - w / 2, y: l.sy - r - 3 - h, anchor: "middle" },
@@ -319,10 +326,36 @@ const Charts = (() => {
         { x: l.sx - r - 2 - w, y: l.sy - r - h, anchor: "end" },
         { x: l.sx - r - 2 - w, y: l.sy + r, anchor: "end" },
       ];
-      const fit = options.find((o) => o.x >= left + 2 && o.x + w <= width - 2 && o.y >= 0 && o.y + h <= plotBottom
-        && !overlaps({ ...o, w, h }, taken.filter((t) => !(t.x <= l.sx && l.sx <= t.x + t.w && t.y <= l.sy && l.sy <= t.y + t.h))));
-      if (!fit) continue;
+      const offset = [];
+      for (let ring = 1; ring <= 14; ring++) {
+        const d = r + h * (0.6 + ring * 0.9);
+        for (let k = 0; k < 16; k++) {
+          const ang = (k * Math.PI) / 8;
+          const cx = l.sx + Math.cos(ang) * (d + w / 2 * Math.abs(Math.cos(ang)));
+          const cy = l.sy + Math.sin(ang) * (d + h / 2);
+          offset.push({ x: cx - w / 2, y: cy - h / 2, anchor: "middle", leader: true });
+        }
+      }
+      const free = (o) => inside(o, w, h) && !overlaps({ x: o.x - 1, y: o.y - 1, w: w + 2, h: h + 2 }, others);
+      let fit = [...direct, ...offset].find(free);
+      if (!fit) {
+        let best = Infinity;
+        for (const o of [...direct, ...offset]) {
+          const c = { ...o, x: Math.min(Math.max(o.x, left + 2), width - 2 - w), y: Math.min(Math.max(o.y, 0), plotBottom - h), leader: true };
+          const cost = others.reduce((sum, t) => sum + area({ x: c.x, y: c.y, w, h }, t), 0);
+          if (cost < best) { best = cost; fit = c; }
+        }
+      }
       taken.push({ x: fit.x, y: fit.y, w, h });
+      if (fit.leader) {
+        const ex = Math.min(Math.max(l.sx, fit.x), fit.x + w);
+        const ey = Math.min(Math.max(l.sy, fit.y), fit.y + h);
+        const len = Math.hypot(ex - l.sx, ey - l.sy) || 1;
+        labels.append(svgEl("line", {
+          class: "point-leader",
+          x1: px(l.sx + ((ex - l.sx) / len) * r), y1: px(l.sy + ((ey - l.sy) / len) * r), x2: px(ex), y2: px(ey),
+        }));
+      }
       const tx = fit.anchor === "start" ? fit.x : fit.anchor === "end" ? fit.x + w : fit.x + w / 2;
       labels.append(svgEl("text", { class: "point-label", x: px(tx), y: px(fit.y + h * 0.8), "text-anchor": fit.anchor, text: l.text }));
     }
