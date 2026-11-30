@@ -134,14 +134,9 @@ async function upload(file) {
 
 async function loadSample(id) {
   await run("contract", async () => {
-    try {
-      const res = await api("POST", `/api/sample/${encodeURIComponent(id)}`);
-      $("#last-action").textContent = res.detail;
-      ui.currentDoc = "original";
-    } finally {
-      // the picker only prompts; the loaded sample is shown in the document header
-      $("#sample").value = "";
-    }
+    const res = await api("POST", `/api/sample/${encodeURIComponent(id)}`);
+    $("#last-action").textContent = res.detail;
+    ui.currentDoc = "original";
   });
 }
 
@@ -223,7 +218,9 @@ function renderSteps(st) {
   fileLabel.classList.toggle("disabled", ui.busy);
   $("#upload").disabled = ui.busy;
   $("#sample").disabled = ui.busy;
+  $("#load-sample").disabled = ui.busy || !$("#sample").value;
   $("#recording-badge").hidden = !(st && st.recording);
+  $("#recording-badge").textContent = st && st.recording_notice ? `Recording keys: ${st.recording_notice}` : "Recording keys";
   $("#algorithm").disabled = ui.busy || !(st && st.documents.original);
   $("#encoding").disabled = ui.busy || !(st && st.alice);
 
@@ -546,9 +543,8 @@ async function init() {
     const file = e.target.files[0];
     if (file) upload(file);
   });
-  $("#sample").addEventListener("change", (e) => {
-    if (e.target.value) loadSample(e.target.value);
-  });
+  $("#sample").addEventListener("change", render);
+  $("#load-sample").addEventListener("click", () => loadSample($("#sample").value));
   $("#reset").addEventListener("click", reset);
   for (const tab of $$(".doc-tabs [role=tab]")) {
     tab.addEventListener("click", () => {

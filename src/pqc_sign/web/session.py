@@ -23,14 +23,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from pqc_sign.algorithms import core_algorithms, get_algorithm
-from pqc_sign.crypto_wrapper import (
-    KeyPair,
-    UnifiedSigner,
-    fingerprint,
-    load_keypair,
-    save_keypair,
-    short_fingerprint,
-)
+from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner, fingerprint, short_fingerprint
 from pqc_sign.fixtures import CONTRACT_AMOUNT, SAMPLES, make_contract_pdf
 from pqc_sign.mldsa_trace import hedged_pair, trace_signing
 from pqc_sign.mldsa_trace import params as mldsa_params
@@ -52,6 +45,7 @@ from pqc_sign.pki import issue_certificate
 from pqc_sign.rejection import EXPECTED_ITERATIONS
 from pqc_sign.slhdsa_trace import PARAMS, trace_signature
 from pqc_sign.slhdsa_trace import layout as slhdsa_layout
+from pqc_sign.web.recording_keys import RecordingKeys
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 DERIVED_ROLES = ("tampered", "forged", "shadowed")  # documents derived from "signed"
@@ -129,7 +123,8 @@ def _key_summary(kp: KeyPair | None) -> dict | None:
 class DemoSession:
     def __init__(self, workdir: Path, recording: bool = False):
         self.workdir = Path(workdir)
-        self.recording = recording  # keep the CA and Alice's keys across resets and restarts
+        # recording: keep the CA and Alice's keys across resets and restarts
+        self._keys = RecordingKeys(self.workdir / "keys") if recording else None
         self._lock = threading.RLock()
         self._lab_lock = threading.Lock()  # labs never take the story lock while computing
         self._lab_keys: dict[str, KeyPair] = {}
@@ -150,15 +145,16 @@ class DemoSession:
     @_locked
     def reset(self) -> dict:
         self.workdir.mkdir(parents=True, exist_ok=True)
+        # Bob trusts this CA, not individual keys. Loaded before anything is deleted.
+        ca = self._keypair_for("ca", CA_ALGORITHM)
         for child in self.workdir.iterdir():
-            if child != self._keys_dir:  # recording keys outlive "Start over"
+            if self._keys is None or child != self._keys.directory:  # keys outlive "Start over"
                 shutil.rmtree(child) if child.is_dir() else child.unlink()
         self.source_name: str | None = None
         self.source_sample: str | None = None
         self.alice: KeyPair | None = None
         self.alice_cert: bytes | None = None
-        # Bob trusts this CA, not individual keys
-        self.ca: KeyPair = self._keypair_for("ca", CA_ALGORITHM)
+        self.ca: KeyPair = ca
         self.mallory: KeyPair | None = None
         self.shadow_supported = False
         self.tamper_offset: int | None = None
@@ -168,21 +164,12 @@ class DemoSession:
         self.steps_done: list[str] = []
         return self.state()
 
-    @property
-    def _keys_dir(self) -> Path:
-        return self.workdir / "keys"
-
     def _keypair_for(self, name: str, algorithm: str) -> KeyPair:
         """A fresh key pair, or in recording mode the stored one (created on first use)."""
-        prefix = self._keys_dir / f"{name}-{algorithm}"
-        key_file = prefix.with_name(prefix.name + ".key.json")
-        if self.recording and key_file.exists():
-            return load_keypair(key_file)
+        if self._keys is not None:
+            return self._keys.load_or_create(name, algorithm)
         with UnifiedSigner(algorithm) as s:
-            kp = s.generate_keypair()
-        if self.recording:
-            save_keypair(prefix, kp)
-        return kp
+            return s.generate_keypair()
 
     def _file(self, role: str) -> Path:
         return self.workdir / f"{role}.pdf"
@@ -233,7 +220,8 @@ class DemoSession:
             "algorithm": self.alice.algorithm if self.alice else None,
             "source_name": self.source_name,
             "source_sample": self.source_sample,
-            "recording": self.recording,
+            "recording": self._keys is not None,
+            "recording_notice": self._keys.notice if self._keys else None,
             "documents": documents,
             "alice": alice,
             "mallory": _key_summary(self.mallory),
@@ -277,8 +265,9 @@ class DemoSession:
     @_locked
     def load_sample(self, sample_id: str) -> dict:
         spec = SAMPLES[sample_id]  # KeyError for unknown ids
+        data = spec.build(self._keys.load_or_create if self._keys else None)
         result = self._accept_document(
-            f"{spec.id}.pdf", spec.build(), "sample", f"Loaded sample document: {spec.title}."
+            f"{spec.id}.pdf", data, "sample", f"Loaded sample document: {spec.title}."
         )
         self.source_sample = spec.id
         return result

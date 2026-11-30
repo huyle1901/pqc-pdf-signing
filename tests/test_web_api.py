@@ -375,23 +375,35 @@ def test_no_secret_key_in_any_response(tmp_path):
 
     from pqc_sign.crypto_wrapper import load_keypair
 
-    client = TestClient(create_app(tmp_path / "ws", recording=True))
-    bodies = [client.post("/api/sample/contract").text]
-    bodies.append(client.post("/api/keygen", json={"algorithm": "ML-DSA-44"}).text)
-    bodies.append(client.post("/api/sign", json={"encoding": "base64"}).text)
-    bodies.append(client.post("/api/verify", json={"document": "signed"}).text)
-    bodies.append(client.post("/api/tamper").text)
-    bodies.append(client.post("/api/forge").text)
-    bodies.append(client.get("/api/state").text)
-    bodies.append(client.get("/api/samples").text)
-    bodies.append(client.get("/api/algorithms").text)
-    secrets = [load_keypair(p).secret_key for p in (tmp_path / "ws" / "keys").glob("*.key.json")]
-    assert len(secrets) == 2  # the CA and Alice
+    ws = tmp_path / "ws"
+    client = TestClient(create_app(ws, recording=True))
+    bodies = [client.post("/api/sample/signed").content]  # also stores the previous signer
+    bodies.append(client.post("/api/sample/contract").content)
+    bodies.append(client.post("/api/keygen", json={"algorithm": "ML-DSA-44"}).content)
+    bodies.append(client.post("/api/sign", json={"encoding": "base64"}).content)
+    bodies.append(client.post("/api/verify", json={"document": "signed"}).content)
+    bodies.append(client.post("/api/tamper").content)
+    bodies.append(client.post("/api/forge").content)
+    bodies.append(client.post("/api/shadow").content)
+    bodies.append(client.post("/api/fault").content)
+    bodies.append(client.post("/api/compare").content)
+    lab = {"algorithm": "ML-DSA-44", "message": "hello"}
+    bodies.append(client.post("/api/lab/mldsa", json=lab).content)
+    bodies.append(
+        client.post("/api/lab/slhdsa", json={**lab, "algorithm": "SLH-DSA-SHA2-128f"}).content
+    )
+    state = client.get("/api/state")
+    bodies += [state.content, client.get("/api/samples").content]
+    bodies.append(client.get("/api/algorithms").content)
+    for role in state.json()["documents"]:
+        bodies.append(client.get(f"/api/text/{role}").content)
+        bodies.append(client.get(f"/api/anatomy/{role}").content)
+        bodies.append(client.get(f"/files/{role}.pdf").content)
+    assert len(bodies) > 20 and all(bodies)
+    secrets = [load_keypair(p).secret_key for p in (ws / "keys").glob("*.key.json")]
+    assert len(secrets) == 3  # CA, previous signer, Alice
     for secret in secrets:
-        needles = [
-            secret.hex(),
-            base64.b64encode(secret).decode(),
-            base64.b64encode(secret[:48]).decode(),
-        ]
+        needles = [secret, base64.b64encode(secret), secret.hex().encode()]
+        needles += [base64.b64encode(secret[:48]), secret[:48]]
         for body in bodies:
             assert not any(n in body for n in needles)

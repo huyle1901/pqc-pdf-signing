@@ -738,3 +738,89 @@ def test_without_recording_keys_are_fresh(session):
     session.create_contract()
     assert session.keygen("ML-DSA-44")["fingerprint"] != a
     assert not (session.workdir / "keys").exists()
+
+
+def _key_file(ws, name):
+    return ws / "keys" / f"{name}.key.json"
+
+
+def test_recording_key_dir_is_private(tmp_path):
+    DemoSession(tmp_path / "ws", recording=True)
+    assert (tmp_path / "ws" / "keys").stat().st_mode & 0o777 == 0o700
+
+
+def test_corrupt_ca_file_is_regenerated_with_a_notice(tmp_path):
+    ws = tmp_path / "ws"
+    ca = DemoSession(ws, recording=True).state()["ca"]["fingerprint"]
+    _key_file(ws, "ca-ML-DSA-87").write_text("{ not json")
+    again = DemoSession(ws, recording=True)
+    st = again.state()
+    assert st["ca"]["fingerprint"] != ca
+    assert "regenerated ca-ML-DSA-87" in st["recording_notice"]
+    assert _key_file(ws, "ca-ML-DSA-87").stat().st_mode & 0o777 == 0o600
+    assert not list((ws / "keys").glob("*.tmp*"))
+    assert DemoSession(ws, recording=True).state()["ca"]["fingerprint"] == st["ca"]["fingerprint"]
+
+
+def test_corrupt_alice_file_and_swapped_algorithm_are_regenerated(tmp_path):
+    ws = tmp_path / "ws"
+    s = DemoSession(ws, recording=True)
+    s.create_contract()
+    a44 = s.keygen("ML-DSA-44")["fingerprint"]
+    a65 = s.keygen("ML-DSA-65")["fingerprint"]
+    assert s.state()["recording_notice"] is None
+
+    _key_file(ws, "alice-ML-DSA-44").write_bytes(b"\xff\xfe garbage")
+    assert s.keygen("ML-DSA-44")["fingerprint"] != a44
+    assert "alice-ML-DSA-44" in s.state()["recording_notice"]
+
+    # an ML-DSA-65 key file copied over the ML-DSA-44 name must not be used as ML-DSA-44
+    _key_file(ws, "alice-ML-DSA-44").write_bytes(_key_file(ws, "alice-ML-DSA-65").read_bytes())
+    result = s.keygen("ML-DSA-44")
+    assert result["algorithm"] == "ML-DSA-44" and result["fingerprint"] != a65
+    s.sign()
+    assert s.verify("signed")["status"] == "VALID"
+
+
+def test_reset_with_a_corrupt_ca_file_stays_consistent(tmp_path):
+    ws = tmp_path / "ws"
+    s = DemoSession(ws, recording=True)
+    s.create_contract()
+    s.keygen("ML-DSA-44")
+    _key_file(ws, "ca-ML-DSA-87").write_text("garbage")
+    st = s.reset()
+    assert st["documents"] == {} and st["alice"] is None
+    assert "regenerated ca-ML-DSA-87" in st["recording_notice"]
+    s.create_contract()
+    s.keygen("ML-DSA-44")
+    s.sign()
+    assert s.verify("signed")["status"] == "VALID"
+
+
+def test_previous_signer_is_repeatable_when_recording(tmp_path):
+    ws = tmp_path / "ws"
+    first = DemoSession(ws, recording=True)
+    first.load_sample("signed")
+    signer = first.verify("original")["signer_short"]
+    again = DemoSession(ws, recording=True)
+    again.load_sample("signed")
+    assert again.verify("original")["signer_short"] == signer
+    assert _key_file(ws, "previous-signer-ML-DSA-44").exists()
+
+
+def test_previous_signer_without_recording_is_cached_per_process(session):
+    session.load_sample("signed")
+    signer = session.verify("original")["signer_short"]
+    session.load_sample("signed")
+    assert session.verify("original")["signer_short"] == signer
+
+
+@pytest.mark.parametrize(
+    ("sample", "shadow"),
+    [("contract", True), ("signed", True), ("invoice", True), ("report", False)],
+)
+def test_shadow_scene_per_sample(session, sample, shadow):
+    session.load_sample(sample)
+    session.keygen("ML-DSA-44")
+    session.sign()
+    assert session.state()["scenes"]["shadow"] is shadow

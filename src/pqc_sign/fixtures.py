@@ -22,7 +22,7 @@ from fpdf import FPDF
 from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, ByteStringObject
 
-from pqc_sign.crypto_wrapper import UnifiedSigner
+from pqc_sign.crypto_wrapper import KeyPair, UnifiedSigner
 from pqc_sign.pdf_signer import sign_bytes
 
 CONTRACT_AMOUNT = "1,000,000"
@@ -134,6 +134,14 @@ def ensure_fixtures(data_dir: Path) -> dict[str, Path]:
 # ---------------------------------------------------------------- demo sample documents
 
 
+# (name, algorithm) -> key pair; lets the demo supply a persistent "Previous signer" key
+KeyLoader = Callable[[str, str], KeyPair]
+
+
+def _static(builder: Callable[[], bytes]) -> Callable[[KeyLoader | None], bytes]:
+    return lambda _keys=None: builder()
+
+
 @dataclass(frozen=True)
 class SampleSpec:
     """A document offered by the demo UI; ``kind="invalid"`` samples must be refused on load."""
@@ -142,7 +150,7 @@ class SampleSpec:
     title: str
     description: str
     kind: Literal["pdf", "invalid"]
-    build: Callable[[], bytes]
+    build: Callable[[KeyLoader | None], bytes]
 
 
 def _sample_pdf(title: str, pages: list[list[str]]) -> bytes:
@@ -197,18 +205,28 @@ def _sample_report() -> bytes:
 
 
 @functools.cache
-def _previous_signer_key():
-    # liboqs has no seeded key generation: generated once per process, so the "signed" sample
-    # is stable within a process only.
+def _process_signer_key() -> KeyPair:
+    # liboqs has no seeded key generation: without a key store the "signed" sample uses a key
+    # generated once per process, so it is stable within a process only.
     with UnifiedSigner("ML-DSA-44") as s:
         return s.generate_keypair()
 
 
 @functools.cache
-def _sample_signed() -> bytes:
+def _sample_signed_cached() -> bytes:
+    return _sample_signed_with(_process_signer_key())
+
+
+def _sample_signed_with(key: KeyPair) -> bytes:
     with UnifiedSigner("ML-DSA-44") as s:
-        s.load_keypair(_previous_signer_key())
+        s.load_keypair(key)
         return sign_bytes(_sample_contract(), s, signed_at="2026-11-10T09:00:00Z")
+
+
+def _sample_signed(keys: KeyLoader | None = None) -> bytes:
+    if keys is None:
+        return _sample_signed_cached()
+    return _sample_signed_with(keys("previous-signer", "ML-DSA-44"))
 
 
 def _sample_corrupted() -> bytes:
@@ -228,21 +246,21 @@ SAMPLES: dict[str, SampleSpec] = {
             "Sales contract",
             "The demo contract worth 1,000,000 VND.",
             "pdf",
-            _sample_contract,
+            _static(_sample_contract),
         ),
         SampleSpec(
             "invoice",
             "Invoice",
             "A one-page invoice for the same goods.",
             "pdf",
-            _sample_invoice,
+            _static(_sample_invoice),
         ),
         SampleSpec(
             "report",
             "Quarterly report (6 pages)",
             "A multi-page text document.",
             "pdf",
-            _sample_report,
+            _static(_sample_report),
         ),
         SampleSpec(
             "signed",
@@ -256,14 +274,14 @@ SAMPLES: dict[str, SampleSpec] = {
             "Corrupted PDF",
             "A truncated file that cannot be parsed; the demo refuses it.",
             "invalid",
-            _sample_corrupted,
+            _static(_sample_corrupted),
         ),
         SampleSpec(
             "not-a-pdf",
             "Not a PDF",
             "Plain text with a .pdf name; the demo refuses it.",
             "invalid",
-            _sample_not_a_pdf,
+            _static(_sample_not_a_pdf),
         ),
     )
 }
