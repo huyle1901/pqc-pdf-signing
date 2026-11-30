@@ -92,3 +92,34 @@ def test_focus_moves_to_the_view_heading(server, browser):
     page.get_by_role("button", name="Why now").click()
     assert page.evaluate("document.activeElement.id") == "whynow-title"
     page.close()
+
+
+def test_d_opens_the_live_demo_from_why_now(server, browser):
+    page, errors, foreign = _load(browser, server)
+    assert page.locator("#view-whynow").is_visible()
+    page.keyboard.press("d")
+    assert page.url.endswith("#demo")
+    assert page.locator("#view-demo").is_visible() and page.locator("#view-whynow").is_hidden()
+    assert page.evaluate("document.activeElement.textContent") == "Prepare the contract"
+    assert errors == [] and foreign == []
+    page.close()
+
+
+def test_space_scrolls_the_why_now_timeline(server, browser):
+    page, _, _ = _load(browser, server)
+    # Measure the real scroll container: the document scroller on this view.
+    scroller = "document.scrollingElement"
+    assert page.evaluate(f"{scroller}.scrollHeight > {scroller}.clientHeight")
+    assert page.evaluate(f"{scroller}.scrollTop") == 0
+    page.keyboard.press("Space")
+    page.wait_for_function(f"{scroller}.scrollTop > 0")
+    assert page.locator("#view-demo").is_hidden()
+    # Same after arriving with the heading focused (as when pressing W from another view).
+    page.keyboard.press("c")
+    page.keyboard.press("w")
+    assert page.evaluate("document.activeElement.id") == "whynow-title"
+    page.evaluate(f"{scroller}.scrollTop = 0")
+    page.keyboard.press("Space")
+    page.wait_for_function(f"{scroller}.scrollTop > 0")
+    assert page.locator("#view-demo").is_hidden()
+    page.close()

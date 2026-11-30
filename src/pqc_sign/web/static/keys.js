@@ -52,6 +52,12 @@ const KEY_ACTIONS = [
     run: () => showDocument(adjacentDoc(-1)),
   },
   {
+    id: "demo", keys: ["d"], shown: ["D"], group: "Views",
+    label: "Live demo",
+    enabled: () => !isBusy(),
+    run: () => goToView("demo"),
+  },
+  {
     id: "compare", keys: ["c"], shown: ["C"], group: "Views",
     label: "Compare algorithms",
     enabled: () => !isBusy(),
