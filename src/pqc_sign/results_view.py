@@ -8,8 +8,9 @@ become ``None`` so the payload is always valid JSON.
 
 Completeness rule (one place: ``REQUIRED_FILES``): a run is complete when none of those files is
 missing. ``env.json`` is not required for the committed sample, which has none. Missing files are
-reported as ``missing_files`` in the run list and in the payload; an incomplete run is listed but
-never the default, and loads with empty sections for the CSVs it lacks.
+reported as ``missing_files`` in the run list and in the payload; an incomplete run loads with
+empty sections for the CSVs it lacks. Default run: the newest complete real run, else the newest
+real run (incomplete), else the sample.
 
 Errors: ``UnknownRun`` (a ``LookupError``) is raised only for a run id that is not listed.
 ``RunDataError`` (a ``ValueError``) names the file whose content is malformed.
@@ -98,11 +99,11 @@ def _pick(runs: list[dict], run_id: str | None) -> dict:
             if r["run_id"] == run_id:
                 return r
         raise UnknownRun(f"unknown run {run_id!r}")
-    for want_sample in (False, True):
-        for r in runs:
-            if r["complete"] and r["sample"] is want_sample:
-                return r
-    raise UnknownRun("no complete results found")
+    if not runs:
+        raise UnknownRun("no results found")
+    # ``runs`` is newest first and min() keeps the first of equals: the newest complete real
+    # run, else the newest real run (its missing files are shown), else the sample.
+    return min(runs, key=lambda r: (r["sample"], not r["complete"]))
 
 
 def _num(text: str) -> float | None:
@@ -272,7 +273,7 @@ def _section(run_dir: Path, name: str, build):
 
 
 def load_run(results_dir: Path, run_id: str | None) -> dict:
-    """Dashboard payload for one run (default: newest complete real run, else the sample).
+    """Dashboard payload for one run (default: see the module docstring).
 
     ``run_id`` must be one of :func:`list_runs`; anything else raises :class:`UnknownRun`.
     """

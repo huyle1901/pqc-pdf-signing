@@ -63,11 +63,11 @@ the chart, then the arrow keys).
   Base64 against binary, per algorithm, for the chosen input file.
 
 The run picker lists the runs under `results/` (newest first; the sample last). The default is the
-newest complete real run, else the sample. The run header shows the date, profile, machine, CPU,
+newest complete real run, else the newest real run (incomplete), else the sample. The run header shows the date, profile, machine, CPU,
 memory and OS from `env.json`. A run is complete when it has `env.json`, `exp1_summary.csv`,
 `exp1_mldsa_rejections.csv`, `exp2_filesize_impact.csv` and `exp3_pdf_bloat.csv`; an incomplete run
-is listed but never the default, and the header names the missing files, while the charts that need
-them say "No data: <file> is not in this run". Algorithms with no row in `exp1_summary.csv` are
+is listed, and when no real run is complete it is the default; the header names the missing files,
+while the charts that need them say "No data: <file> is not in this run". Algorithms with no row in `exp1_summary.csv` are
 listed as "Not in this run". The **SAMPLE DATA** banner shows whenever the selected run is the
 committed `results/sample/` (fake values, layout only); a real run never carries it. Set
 `PQC_RESULTS_DIR` to read results from another directory (default: `results/` of the checkout).

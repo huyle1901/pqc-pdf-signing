@@ -135,8 +135,8 @@ oqs_loader.py: the only way any module obtains liboqs
 
 - **Results dashboard (S10):** `results_view.py` reads `results/<run-id>/` (`PQC_RESULTS_DIR`
   overrides the dir) and serves `GET /api/results[/runs]`; `REQUIRED_FILES` is the one completeness
-  rule (incomplete runs are listed, never the default; the sample is flagged and is the default only
-  when no real run exists); `UnknownRun` → 404, `RunDataError` → 422. Only medians, counts, the
+  rule (default: newest complete real run, else newest real run with empty states for its missing
+  files, else the sample; the sample is flagged and is the default only when no real run exists); `UnknownRun` → 404, `RunDataError` → 422. Only medians, counts, the
   hash share and the geometric rejection model are computed there; the front end only formats.
   Static: `charts.js` (the single SVG chart helper, each chart has a table), `results.js`,
   `standards.json` (ETSI/RFC/CNSA facts with sources; `not stated` = sources silent, `derived`

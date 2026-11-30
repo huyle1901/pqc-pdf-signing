@@ -155,10 +155,8 @@ async function resultsShown() {
     }
     return;
   }
-  // The server picks the default (newest complete real run, else the sample). When no run is
-  // complete, the newest listed run is shown with its missing files.
-  const complete = results.runs.some((r) => r.complete);
-  if (token === results.token) loadRun(complete ? null : results.runs[0].run_id);
+  // The server picks the default run (newest complete real run, else newest real, else sample).
+  if (token === results.token) loadRun(null);
 }
 
 function setResultsBusy(busy) {

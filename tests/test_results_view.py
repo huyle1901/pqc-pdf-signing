@@ -1,5 +1,6 @@
 import json
 import math
+import shutil
 from pathlib import Path
 
 import pytest
@@ -50,9 +51,17 @@ def test_no_results_raises_key_error(tmp_path):
     assert results_view.list_runs(tmp_path / "missing") == []
     with pytest.raises(results_view.UnknownRun):
         results_view.load_run(tmp_path, None)
-    make_run(tmp_path, "partial", complete=False)
-    with pytest.raises(results_view.UnknownRun):
-        results_view.load_run(tmp_path, None)
+
+
+def test_default_prefers_an_incomplete_real_run_over_the_sample(tmp_path):
+    shutil.copytree(SAMPLE, tmp_path / "sample", ignore=shutil.ignore_patterns("figures"))
+    make_run(tmp_path, "old-partial", created="2026-11-10T01:00:00Z", complete=False)
+    make_run(tmp_path, "new-partial", created="2026-11-12T01:00:00Z", complete=False)
+    data = results_view.load_run(tmp_path, None)
+    assert data["run"]["run_id"] == "new-partial" and data["run"]["sample"] is False
+    assert data["missing_files"] == ["exp3_pdf_bloat.csv"]
+    make_run(tmp_path, "done", created="2026-11-01T01:00:00Z")  # a complete run still wins
+    assert results_view.load_run(tmp_path, None)["run"]["run_id"] == "done"
 
 
 def test_unreadable_env_is_not_listed(tmp_path):

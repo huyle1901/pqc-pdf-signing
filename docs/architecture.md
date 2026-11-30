@@ -119,8 +119,8 @@ layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab
   that resolves outside the results directory are skipped), newest first; the directory named
   `sample` is listed without `env.json`, flagged `sample`, and sorts last. A run is `complete`
   when none of `REQUIRED_FILES` is missing; `missing_files` is reported in the list and the
-  payload. The default run is the newest complete real run, else the complete sample; an
-  incomplete run is listed but never the default and loads with empty sections for the CSVs it
+  payload. The default run is the newest complete real run, else the newest real run
+  (incomplete), else the sample; an incomplete run loads with empty sections for the CSVs it
   lacks. The results directory is `PQC_RESULTS_DIR` or `results/` of the checkout.
 - **Payload.** `run` (id, date, profile, `sample`, machine fields from `env.json`), `families`
   (a copy of `algorithms.FAMILY_COLORS`), `size_speed`, `operations`, `rejections`, `filesize`,
@@ -130,7 +130,7 @@ layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab
   over the rows that have a total, then the median) and, per ML-DSA parameter set, the geometric
   model `n (1 - p)^(k-1) p` with `p = 1 / E[k]` from `rejection.EXPECTED_ITERATIONS` (FIPS 204
   Table 1), plus the expected count beyond the last measured k. The model is labelled as a model.
-- **Errors.** `UnknownRun` (a `LookupError`; unknown id, path traversal, or no complete run) is
+- **Errors.** `UnknownRun` (a `LookupError`; unknown id, path traversal, or no run at all) is
   HTTP 404; `RunDataError` (a `ValueError` naming the malformed file) is HTTP 422. Both return
   `{"error": ...}`.
 
