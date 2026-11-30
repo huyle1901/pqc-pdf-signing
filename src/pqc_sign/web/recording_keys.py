@@ -19,20 +19,30 @@ class RecordingKeys:
         self.directory = Path(directory)
         self.notice: str | None = None
 
-    def load_or_create(self, name: str, algorithm: str) -> KeyPair:
+    def load(self, name: str, algorithm: str) -> KeyPair | None:
+        """The stored key pair, or None (with a notice if a file was there but unusable)."""
         stem = f"{name}-{algorithm}"
         key_file = self.directory / f"{stem}.key.json"
-        if key_file.exists():
-            try:
-                kp = load_keypair(key_file)
-                if kp.algorithm == algorithm:
-                    return kp
-            except (ValueError, OSError):
-                pass
-            self.notice = f"regenerated {stem} (file was unreadable)"
-        with UnifiedSigner(algorithm) as s:
-            kp = s.generate_keypair()
-        self._store(stem, kp)
+        if not key_file.exists():
+            return None
+        try:
+            kp = load_keypair(key_file)
+            if kp.algorithm == algorithm:
+                return kp
+        except (ValueError, OSError):
+            pass
+        self.notice = f"regenerated {stem} (file was unreadable)"
+        return None
+
+    def save(self, name: str, kp: KeyPair) -> None:
+        self._store(f"{name}-{kp.algorithm}", kp)
+
+    def load_or_create(self, name: str, algorithm: str) -> KeyPair:
+        kp = self.load(name, algorithm)
+        if kp is None:
+            with UnifiedSigner(algorithm) as s:
+                kp = s.generate_keypair()
+            self.save(name, kp)
         return kp
 
     def _store(self, stem: str, kp: KeyPair) -> None:

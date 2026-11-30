@@ -146,7 +146,7 @@ class DemoSession:
     def reset(self) -> dict:
         self.workdir.mkdir(parents=True, exist_ok=True)
         # Bob trusts this CA, not individual keys. Loaded before anything is deleted.
-        ca = self._keypair_for("ca", CA_ALGORITHM)
+        ca, _ = self._keypair_for("ca", CA_ALGORITHM)
         for child in self.workdir.iterdir():
             if self._keys is None or child != self._keys.directory:  # keys outlive "Start over"
                 shutil.rmtree(child) if child.is_dir() else child.unlink()
@@ -164,12 +164,23 @@ class DemoSession:
         self.steps_done: list[str] = []
         return self.state()
 
-    def _keypair_for(self, name: str, algorithm: str) -> KeyPair:
-        """A fresh key pair, or in recording mode the stored one (created on first use)."""
+    def _keypair_for(self, name: str, algorithm: str) -> tuple[KeyPair, float | None]:
+        """A key pair and the time its generation took (None: the stored key was loaded).
+
+        Without recording the key is always fresh; in recording mode it is the stored one,
+        created on first use.
+        """
         if self._keys is not None:
-            return self._keys.load_or_create(name, algorithm)
+            stored = self._keys.load(name, algorithm)
+            if stored is not None:
+                return stored, None
+        start = time.perf_counter_ns()
         with UnifiedSigner(algorithm) as s:
-            return s.generate_keypair()
+            kp = s.generate_keypair()
+        elapsed = _ms(start)
+        if self._keys is not None:
+            self._keys.save(name, kp)
+        return kp, elapsed
 
     def _file(self, role: str) -> Path:
         return self.workdir / f"{role}.pdf"
@@ -292,19 +303,18 @@ class DemoSession:
         with self._lock:
             if self.alice is None or self.alice.algorithm != algorithm:
                 self._clear("signed", *DERIVED_ROLES)
-            start = time.perf_counter_ns()
-            self.alice = self._keypair_for("alice", algorithm)
+            self.alice, keygen_ms = self._keypair_for("alice", algorithm)
             with UnifiedSigner(self.ca.algorithm) as ca:
                 ca.load_keypair(self.ca)
                 self.alice_cert = issue_certificate(
                     ca, "Alice", self.alice.algorithm, self.alice.public_key
                 )
-            elapsed = _ms(start)
             self._done("key")
             self.last_action = {
                 "action": "keygen",
                 "detail": f"Alice generated a {algorithm} key pair.",
-                "keygen_ms": elapsed,
+                "key_source": "stored" if keygen_ms is None else "generated",
+                "keygen_ms": keygen_ms,
                 **_key_summary(self.alice),
                 "sk_bytes": len(self.alice.secret_key),
             }

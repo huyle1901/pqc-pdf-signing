@@ -824,3 +824,20 @@ def test_shadow_scene_per_sample(session, sample, shadow):
     session.keygen("ML-DSA-44")
     session.sign()
     assert session.state()["scenes"]["shadow"] is shadow
+
+
+def test_keygen_reports_generation_time_only_for_a_generated_key(tmp_path):
+    s = DemoSession(tmp_path / "ws", recording=True)
+    s.create_contract()
+    first = s.keygen("ML-DSA-44")
+    assert first["key_source"] == "generated" and first["keygen_ms"] > 0
+    again = s.keygen("ML-DSA-44")  # loaded from the store: nothing was generated
+    assert again["key_source"] == "stored" and again["keygen_ms"] is None
+    assert again["fingerprint"] == first["fingerprint"]
+
+
+def test_keygen_without_recording_is_always_generated(session):
+    session.create_contract()
+    for _ in range(2):
+        res = session.keygen("ML-DSA-44")
+        assert res["key_source"] == "generated" and res["keygen_ms"] > 0

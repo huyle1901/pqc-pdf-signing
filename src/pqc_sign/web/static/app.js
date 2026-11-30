@@ -96,7 +96,8 @@ const actions = {
   async keygen() {
     const algorithm = $("#algorithm").value;
     const res = await api("POST", "/api/keygen", { algorithm });
-    $("#last-action").textContent = `${res.detail} Generated in ${fmtMs(res.keygen_ms)}.`;
+    const how = res.key_source === "stored" ? "Stored key (recording mode)." : `Generated in ${fmtMs(res.keygen_ms)}.`;
+    $("#last-action").textContent = `${res.detail} ${how}`;
     ui.currentDoc = "original";
   },
   async sign() {
