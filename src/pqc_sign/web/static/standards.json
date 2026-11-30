@@ -16,6 +16,11 @@
       "url_text": "https://www.entrust.com/blog/2024/05/nsa-announces-update-to-commercial-national-security-algorithm-suite-2-0-and-quantum-computing-faq"
     },
     {
+      "id": "project-tests",
+      "name": "Project test suite: RFC 10073 Appendix E vectors",
+      "url_text": "tests/test_composite.py"
+    },
+    {
       "id": "project-design",
       "name": "Project design analysis against ETSI TS 119 312 and RFC 10073",
       "url_text": "docs/design/2026-11-10-pqc-pdf-signing-design.md"
@@ -112,9 +117,10 @@
       ],
       "cnsa2": {
         "fit": "no",
-        "note": "CNSA 2.0 specifies only ML-DSA-87, so this parameter set is not the one named.",
+        "note": "CNSA 2.0 specifies ML-DSA-87; other ML-DSA sets therefore do not meet it.",
         "source": "cnsa2-vendor-summary",
-        "confidence": "secondary"
+        "confidence": "secondary",
+        "derived": true
       },
       "note": "NIST FIPS 204 lattice signature, used as pure ML-DSA."
     },
@@ -140,9 +146,10 @@
       ],
       "cnsa2": {
         "fit": "no",
-        "note": "CNSA 2.0 specifies only ML-DSA-87, so this parameter set is not the one named.",
+        "note": "CNSA 2.0 specifies ML-DSA-87; other ML-DSA sets therefore do not meet it.",
         "source": "cnsa2-vendor-summary",
-        "confidence": "secondary"
+        "confidence": "secondary",
+        "derived": true
       },
       "note": "NIST FIPS 204 lattice signature, used as pure ML-DSA."
     },
@@ -397,7 +404,7 @@
       "nist_category": 2,
       "etsi_ades": {
         "status": "not stated",
-        "note": "ETSI permits protocol-level hybrids (section 6.4) and names ECDSA P-256 or P-384 with ML-DSA-65; this ML-DSA-44 pairing is not stated.",
+        "note": "ETSI names ECDSA P-256 or P-384 with ML-DSA-65 for AdES hybrids; this ML-DSA-44 pairing is not named and the encoding is project-specific (protocol-level hybrid, section 6.4).",
         "source": "project-design",
         "confidence": "primary"
       },
@@ -420,9 +427,10 @@
       "nist_category": 3,
       "etsi_ades": {
         "status": "not stated",
-        "note": "ETSI names ECDSA P-256 with ML-DSA-65 as the AdES hybrid; the report states no status for this composite encoding.",
+        "note": "Same pairing ETSI names for AdES hybrids; ETSI defers hybrid encodings.",
         "source": "project-design",
-        "confidence": "primary"
+        "confidence": "primary",
+        "qualifier": "ETSI names ECDSA P-256 or P-384 with ML-DSA-65 as the AdES hybrid, but defers hybrid encodings to a separate migration document, so no status is given for this encoding."
       },
       "rfcs": [
         {
@@ -442,7 +450,12 @@
         "source": "cnsa2-vendor-summary",
         "confidence": "secondary"
       },
-      "note": "Pairing is in RFC 10073; the report does not state whether this encoding conforms to it, and composites are not SUF-CMA."
+      "note": "Implements RFC 10073 id-MLDSA65-ECDSA-P256-SHA512; composites are not SUF-CMA.",
+      "project_fact": {
+        "text": "Implements RFC 10073 id-MLDSA65-ECDSA-P256-SHA512 and verifies it against the RFC's Appendix E test vectors.",
+        "source": "project-tests",
+        "confidence": "primary"
+      }
     }
   }
 }

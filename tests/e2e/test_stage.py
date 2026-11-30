@@ -479,7 +479,14 @@ def test_toast_stays_rendered_so_screen_readers_announce_it(server, browser):
         "return !t.hidden && getComputedStyle(t).display !== 'none' && t.textContent === ''; })()"
     )
     assert page.locator("#toast").is_hidden()  # empty: nothing to see
+    # The demo click changes the hash; its hashchange event cancels a pending reset
+    # (cancelReset), so let that queued task run before pressing R.
+    page.evaluate(
+        "new Promise((done) => { const c = new MessageChannel();"
+        " c.port1.onmessage = () => done(); c.port2.postMessage(0); })"
+    )
     page.keyboard.press("r")
+    page.wait_for_function("document.querySelector('#toast').textContent !== ''")
     assert page.locator("#toast").is_visible()
     page.close()
 

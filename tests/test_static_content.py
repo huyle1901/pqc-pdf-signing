@@ -119,11 +119,17 @@ def test_standards_schema_sources_confidence():
         assert all(v.strip() for v in s.values())
     assert sources["cnsa2-vendor-summary"]["name"].lower().count("summary")
     for name, e in data["algorithms"].items():
-        assert set(e) == {"nist_category", "etsi_ades", "rfcs", "cnsa2", "note"}, name
+        assert set(e) - {"project_fact"} == {"nist_category", "etsi_ades", "rfcs", "cnsa2", "note"}
         assert e["note"].strip()
-        assert set(e["etsi_ades"]) == {"status", "note", "source", "confidence"}
+        assert set(e["etsi_ades"]) - {"qualifier"} == {"status", "note", "source", "confidence"}
+        assert e["etsi_ades"].get("qualifier", "x").strip()
+        assert e["cnsa2"].get("derived", True) is True
+        if "project_fact" in e:
+            pf = e["project_fact"]
+            assert set(pf) == {"text", "source", "confidence"}
+            assert pf["source"] in sources and pf["confidence"] in {"primary", "secondary"}
         assert e["etsi_ades"]["status"] in ETSI_STATUSES
-        assert set(e["cnsa2"]) == {"fit", "note", "source", "confidence"}
+        assert set(e["cnsa2"]) - {"derived"} == {"fit", "note", "source", "confidence"}
         assert e["cnsa2"]["fit"] in {"yes", "no", "not stated"}
         for claim in (e["etsi_ades"], e["cnsa2"]):
             assert claim["note"].strip()
@@ -152,3 +158,24 @@ def test_standards_pinned_facts():
     assert 9909 in {r["number"] for r in algs["HashSLH-DSA-SHA2-128f"]["rfcs"]}
     assert "not an RFC 10073" in algs["Hybrid-ECDSA-P256+ML-DSA-44"]["note"]
     assert "ETSI" in algs["Hybrid-ECDSA-P256+ML-DSA-44"]["note"]
+
+
+def test_standards_composite_hybrid_and_derived_cnsa_facts():
+    data = _standards()
+    algs = data["algorithms"]
+    comp = algs["Composite-ML-DSA-65-ECDSA-P256"]
+    assert comp["project_fact"]["source"] == "project-tests"
+    assert "id-MLDSA65-ECDSA-P256-SHA512" in comp["project_fact"]["text"]
+    assert comp["project_fact"]["confidence"] == "primary"
+    assert comp["etsi_ades"]["status"] == "not stated"
+    assert "defers" in comp["etsi_ades"]["qualifier"]
+    srcs = {s["id"]: s for s in data["sources"]}
+    assert srcs["project-tests"]["url_text"] == "tests/test_composite.py"
+    hyb = algs["Hybrid-ECDSA-P256+ML-DSA-44"]
+    assert hyb["etsi_ades"]["status"] == "not stated"
+    hyb_note = hyb["etsi_ades"]["note"]
+    assert "ML-DSA-65" in hyb_note and "project-specific" in hyb_note
+    for n in ("ML-DSA-44", "ML-DSA-65"):
+        assert algs[n]["cnsa2"]["derived"] is True
+        assert "therefore" in algs[n]["cnsa2"]["note"]
+    assert "derived" not in algs["ML-DSA-87"]["cnsa2"]
