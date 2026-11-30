@@ -204,9 +204,14 @@ def test_anatomy_bar_segments(server, browser):
     items = page.locator("#anatomy-result ol.segments li")
     assert items.count() == len(data["segments"])
     for seg, item, s in zip(segs.all(), items.all(), data["segments"], strict=True):
-        assert seg.get_attribute("aria-label").startswith(s["label"])
+        aria = seg.get_attribute("aria-label")
+        assert aria.startswith(s["label"] + ": bytes ")
+        assert aria.count("bytes") == 1 and aria.count(f"{s['start']:,}–") == 1
+        assert re.fullmatch(rf"{re.escape(s['label'])}: bytes [\d,]+–[\d,]+, [\d.,]+ (B|MB)", aria)
         assert item.get_attribute("data-kind") == s["kind"]
-        assert s["label"] in item.inner_text()
+        text = " ".join(item.inner_text().split())
+        assert s["label"] in text and aria.split(": ", 1)[1] in text
+        assert text.count("bytes") == 1
     assert page.locator("#anatomy-result .k-appended").count() == 0
 
     # labels appear on keyboard focus and on hover

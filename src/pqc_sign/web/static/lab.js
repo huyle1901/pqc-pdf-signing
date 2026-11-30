@@ -496,7 +496,7 @@ function renderAnatomy(box, data, { compact = false } = {}) {
     list.append(el("li", { class: p.cls, "data-kind": p.kind },
       el("span", { class: "swatch", "aria-hidden": "true" }),
       el("span", { class: "lg-label", text: p.label }),
-      el("span", { class: "lg-size", text: `bytes ${fmtInt(p.start)}–${fmtInt(p.end - 1)}` })));
+      el("span", { class: "lg-size", text: byteSpan(p) })));
     for (const m of marks) {
       if (m.offset < p.start || m.offset >= p.end) continue;
       list.append(el("li", { class: "mark" },
