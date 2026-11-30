@@ -3,6 +3,10 @@
 Every text colour token is checked against the surfaces it is drawn on (4.5:1, AA for body
 text), and control outlines and the focus ring against their surroundings (3:1, non-text
 contrast). Decorative and inactive-only tokens (--rule, --rule-strong, --seg-*) are not listed.
+
+The focus ring is drawn outside the control (positive outline-offset), so it sits on the desk or
+paper around it, never over the control's own fill: --focus on --ink is only 2.49:1, and a test
+below keeps every focus outline off ink-filled controls.
 """
 
 from __future__ import annotations
@@ -49,6 +53,12 @@ PAIRS = [
     ("paper", "unsigned", TEXT, "unknown-check glyphs"),
     ("paper", "modified", TEXT, "seal badge of MODIFIED"),
     ("paper", "untrusted", TEXT, "seal badge of UNTRUSTED"),
+    ("ink", "paper-hover", TEXT, "secondary button and file button on hover"),
+    ("muted", "paper-hover", TEXT, "quiet text on a hovered secondary button"),
+    ("paper", "ink-hover", TEXT, "primary button and pressed toggle on hover"),
+    ("muted", "valid-tint", TEXT, "secondary text in the accepted attempt row"),
+    ("muted", "modified-tint", TEXT, "secondary text on modified tint"),
+    ("untrusted", "invalid-tint", TEXT, "amber text over a failing cell"),
     ("focus", "desk", UI, "focus ring on the desk"),
     ("focus", "paper", UI, "focus ring on cards"),
     ("control", "desk", UI, "input and quiet-button outlines on the desk"),
@@ -87,3 +97,24 @@ def test_token_contrast_ratios(fg, bg, minimum, use):
     assert fg in tokens and bg in tokens, f"missing token for {use}"
     ratio = contrast(tokens[fg], tokens[bg])
     assert ratio >= minimum, f"--{fg} on --{bg} ({use}): {ratio:.2f} < {minimum}"
+
+
+# Focus outlines drawn inside the element (negative offset), with the surface they are drawn on.
+INSET_FOCUS = {".page-text:focus-visible": "paper"}
+
+
+def test_focus_ring_is_drawn_outside_controls():
+    tokens = _tokens(CSS)
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", CSS)
+    focus_rules = [(sel.strip(), body) for sel, body in rules if ":focus" in sel]
+    base = [body for sel, body in focus_rules if sel == ":focus-visible"]
+    assert base and "var(--focus)" in base[0]
+    for selector, body in focus_rules:
+        offset = re.search(r"outline-offset:\s*(-?[\d.]+)px", body)
+        if not offset:
+            continue
+        if float(offset[1]) > 0:
+            continue  # outside the control: on the desk or paper around it
+        surface = INSET_FOCUS.get(selector.split("\n")[-1].strip())
+        assert surface, f"{selector} draws the focus ring inside the control"
+        assert contrast(tokens["focus"], tokens[surface]) >= UI

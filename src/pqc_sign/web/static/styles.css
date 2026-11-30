@@ -212,6 +212,9 @@ button.danger { background: var(--paper); color: var(--invalid); border-color: v
 button.danger:hover:not(:disabled) { background: var(--invalid-tint); }
 button.quiet { background: none; border-color: var(--control); color: var(--muted); }
 button.quiet:hover:not(:disabled) { color: var(--ink); border-color: var(--ink); }
+/* A quiet toggle (Stage) shows its pressed state like a pressed view tab. */
+button.quiet[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+button.quiet[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink-hover); border-color: var(--ink-hover); color: var(--paper); }
 
 button:disabled {
   cursor: not-allowed;

@@ -211,3 +211,25 @@ def test_verdict_motion_respects_reduced_motion(server, browser):
     assert motion["seal"] == "none"
     assert motion["checks"] == ["none"] * 3
     still.close()
+
+
+def test_stage_toggle_shows_pressed_state(server, browser):
+    page = _page(browser, server)
+    page.goto(server + "#demo")
+    page.wait_for_load_state("networkidle")
+    toggle = page.locator("#stage-toggle")
+    background = "e => getComputedStyle(e).backgroundColor"
+    page.mouse.move(0, 0)  # no hover on either reading
+    assert toggle.get_attribute("aria-pressed") == "false"
+    off = toggle.evaluate(background)
+    page.keyboard.press("s")
+    assert toggle.get_attribute("aria-pressed") == "true"
+    _settle(page)  # buttons ease their colours (120 ms)
+    page.wait_for_function("document.getAnimations().length === 0")
+    on = toggle.evaluate(background)
+    assert on != off
+    assert on == page.evaluate(
+        "getComputedStyle(document.querySelector('.view-tab[aria-pressed=true]')).backgroundColor"
+    )
+    page.keyboard.press("s")
+    page.close()
