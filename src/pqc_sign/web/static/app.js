@@ -592,7 +592,11 @@ function viewFromHash() {
 let currentView = null;
 
 function switchView(view, focus = false) {
+  const changed = view !== currentView;
   currentView = view;
+  // A pending "press R again" confirm belongs to the view it was asked in. Only a real view
+  // change cancels it: the hashchange that follows goToView finds the view unchanged.
+  if (changed && typeof cancelReset === "function") cancelReset();
   clearStageError();
   for (const b of $$(".view-tab")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;

@@ -260,7 +260,6 @@ function initKeys() {
   document.addEventListener("pointerdown", () => { focusByKeyboard = false; }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Tab") focusByKeyboard = true; }, true);
   document.addEventListener("keydown", onKeydown);
-  window.addEventListener("hashchange", cancelReset);
   $("#reset").addEventListener("click", cancelReset);
   $("#stage-toggle").addEventListener("click", () => setStage(!stageOn()));
   $("#shortcuts-button").addEventListener("click", openOverlay);
