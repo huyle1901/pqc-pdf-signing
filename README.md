@@ -39,6 +39,51 @@ The *Compare algorithms* view signs the same contract with every algorithm and s
 size, file growth and timings. *Page text* shows the extracted text with changes highlighted;
 *PDF file* shows the real PDF in the browser's viewer.
 
+### Results view
+
+*Results* (`B`, `#results`) shows a benchmark run next to the standards position of each
+algorithm. Every number comes from the run's CSV files (`GET /api/results`); the only computation
+is a median, a mean, a count, the per-row hashing share and the model curve below. Each chart has
+a *Show as table* view with the same values and a readout for the focused or hovered mark (Tab to
+the chart, then the arrow keys).
+
+- **Signature size against time** (`exp1_summary.csv`): one point per algorithm; further right is a
+  larger signature, higher is a slower sign / verify / key generation (switch with the buttons).
+  Both axes are logarithmic, so equal distances are equal ratios. Each time is a median of n runs.
+- **ML-DSA signing attempts** (`exp1_mldsa_rejections.csv`): bars are the measured number of
+  signatures that needed k attempts; the line is the FIPS 204 model (geometric, p = 1/E[k], from
+  the expected iterations in Table 1), not a measurement. The note under each chart gives the
+  number of signatures the model expects beyond the last plotted k.
+- **Document size and signing time** (`exp2_filesize_impact.csv`): each bar is drawn to the median
+  total time of 100 KB, 5 MB and 50 MB files, split by the median share of application hashing
+  (`t_hash_ms / t_total_ms`, taken per row, then the median). In pure and HashSLH-DSA modes the
+  library hashes the document itself, so that time is inside the library call. Each panel has its
+  own time axis.
+- **PDF growth after signing** (`exp3_pdf_bloat.csv`): bytes added by the signature update,
+  Base64 against binary, per algorithm, for the chosen input file.
+
+The run picker lists the runs under `results/` (newest first; the sample last). The default is the
+newest complete real run, else the sample. The run header shows the date, profile, machine, CPU,
+memory and OS from `env.json`. A run is complete when it has `env.json`, `exp1_summary.csv`,
+`exp1_mldsa_rejections.csv`, `exp2_filesize_impact.csv` and `exp3_pdf_bloat.csv`; an incomplete run
+is listed but never the default, and the header names the missing files, while the charts that need
+them say "No data: <file> is not in this run". Algorithms with no row in `exp1_summary.csv` are
+listed as "Not in this run". The **SAMPLE DATA** banner shows whenever the selected run is the
+committed `results/sample/` (fake values, layout only); a real run never carries it. Set
+`PQC_RESULTS_DIR` to read results from another directory (default: `results/` of the checkout).
+`GET /api/results/runs` lists the runs; `GET /api/results?run=<id>` returns 404 for an unknown run
+and 422, naming the file, for a malformed CSV. Family colours are the same palette as the figures
+from `plot_generator` (`algorithms.FAMILY_COLORS`), and families also differ by marker shape.
+
+The **standards panel** (from `static/standards.json`, no network) gives, per algorithm: the
+ETSI TS 119 312 status for AdES signatures (recommended, legacy, excluded, not listed or *not
+stated*), the related IETF RFCs, and the fit with NSA CNSA 2.0 (yes, no or not stated). *Not
+stated* means the cited sources say nothing about that algorithm; it is not a "no". *Derived* marks
+a CNSA 2.0 fit that no source states for the algorithm itself but follows from what it does state
+(for example, CNSA 2.0 names ML-DSA-87, so the other ML-DSA sets do not meet it). Every fact has a
+source and a confidence (primary or secondary); the source list is at the foot of the panel. The
+CNSA 2.0 source is a vendor summary, not the NSA document.
+
 ### Recording the demo
 
 ```bash
@@ -110,7 +155,8 @@ because it verifies its own output.
 
 Demo walkthrough: run the six steps, open *Inside the algorithm*, sign the same message twice in the
 ML-DSA lab, switch to SLH-DSA and flip one bit, then open *PDF anatomy* for the signed file and run
-the shadow scene. The ML-DSA lab uses `dilithium-py` and the SLH-DSA lab a pure-Python FIPS 205
+the shadow scene. Finish on *Results* (`B`): the size–speed chart, the ML-DSA attempts against the
+model, and the standards table. The ML-DSA lab uses `dilithium-py` and the SLH-DSA lab a pure-Python FIPS 205
 verifier, for inspection only; benchmark numbers always come from liboqs.
 
 Demo API (JSON, local only): `POST /api/lab/mldsa`, `POST /api/lab/slhdsa`,

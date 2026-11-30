@@ -55,6 +55,7 @@ flowchart LR
 | `pdf_anatomy.py` | Splits a PDF into labelled byte segments (original bytes, canonical update, signature, appended or garbled data). |
 | `fixtures.py` | Deterministic test and demo documents. `SAMPLES` (a `SampleSpec` per entry: id, title, description, `kind` of `pdf` or `invalid`, builder) feeds the demo's sample picker; the "signed by someone else" sample takes a key loader so it can use a persistent key. |
 | `web/recording_keys.py` | `RecordingKeys`: the key store behind `pqc-pdf ui --recording`. Keys live in one private directory (`~/.pqc-notary-recording/keys/`); an unreadable, damaged or wrong-algorithm file is regenerated, replaced atomically and reported in `notice` (one reason per event, cleared on each reset). Opening the store makes the directory 0700 and removes leftover `.tmp-*` directories. |
+| `results_view.py` | Read-only view of `results/<run-id>/` for the dashboard (S10): `list_runs`, `load_run`, `REQUIRED_FILES` (the one completeness rule; `env.json` is not required for the committed sample). See *Results view* below. |
 | `web/` | Offline demo UI (`pqc-pdf ui`), including the *Inside the algorithm* view and a request-body size limit (`web/limits.py`). |
 
 ### Inspection modules (Inside the algorithm)
@@ -108,6 +109,44 @@ layer) and PDF anatomy (byte map). Routes: `POST /api/lab/mldsa`, `POST /api/lab
   `axe-playwright-python`, bundled so it works offline) on every view with no serious or critical
   violations, plus keyboard, reduced-motion and focus checks. `tests/test_token_contrast.py`
   computes WCAG contrast ratios for the text and background token pairs in `styles.css` `:root`.
+
+### Results view (S10)
+
+`results_view.py` turns a results directory into JSON for `GET /api/results/runs` and
+`GET /api/results?run=<id>`; `web/app.py` only maps errors. Contract:
+
+- **Runs.** `list_runs` lists subdirectories with a readable `env.json` (symlinks and anything
+  that resolves outside the results directory are skipped), newest first; the directory named
+  `sample` is listed without `env.json`, flagged `sample`, and sorts last. A run is `complete`
+  when none of `REQUIRED_FILES` is missing; `missing_files` is reported in the list and the
+  payload. The default run is the newest complete real run, else the complete sample; an
+  incomplete run is listed but never the default and loads with empty sections for the CSVs it
+  lacks. The results directory is `PQC_RESULTS_DIR` or `results/` of the checkout.
+- **Payload.** `run` (id, date, profile, `sample`, machine fields from `env.json`), `families`
+  (a copy of `algorithms.FAMILY_COLORS`), `size_speed`, `operations`, `rejections`, `filesize`,
+  `bloat`, `missing_files`, `missing_algorithms` (core algorithms absent from `exp1_summary.csv`).
+  Empty, NaN and infinite cells become `null`, so the payload is always valid JSON.
+- **Computation is limited** to medians, means and counts, `hash_share` (per row `t_hash / t_total`
+  over the rows that have a total, then the median) and, per ML-DSA parameter set, the geometric
+  model `n (1 - p)^(k-1) p` with `p = 1 / E[k]` from `rejection.EXPECTED_ITERATIONS` (FIPS 204
+  Table 1), plus the expected count beyond the last measured k. The model is labelled as a model.
+- **Errors.** `UnknownRun` (a `LookupError`; unknown id, path traversal, or no complete run) is
+  HTTP 404; `RunDataError` (a `ValueError` naming the malformed file) is HTTP 422. Both return
+  `{"error": ...}`.
+
+Front end: `static/charts.js` is the single SVG chart helper (`Charts.render`): a chart is data
+(axes, marks in data units, overlays, legend) and the helper draws scales, axes, marks, one
+readout for the focused or hovered mark and a table built from the same marks, so the figure and
+its table cannot disagree; marks are keyboard-reachable. `static/results.js` fetches the payload,
+builds the chart declarations, the run picker and header, the "not in this run" and missing-file
+messages and the SAMPLE banner (shown whenever the selected run is the sample), and renders the
+standards panel from `static/standards.json`. That file holds, per registry algorithm, the ETSI
+TS 119 312 status, RFCs and CNSA 2.0 fit, each with a source id and confidence; `not stated`
+means the sources are silent and `derived: true` marks a conclusion drawn from another stated
+fact. The palette has one source, `algorithms.FAMILY_COLORS`, used by `plot_generator` and sent
+in the payload; the CSS tokens are not a second copy. Tests: `tests/test_results_view.py` (with
+`tests/_results_fixtures.py`), `tests/test_static_content.py` (standards coverage, schema, sources),
+`tests/e2e/test_results.py` and the results cases of `tests/e2e/test_a11y.py`.
 
 ### Request-body limit
 
